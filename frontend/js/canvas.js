@@ -12,6 +12,7 @@ window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}return cdb("rea
 const autoName=s=>s.type==="rawtable"?"ตารางข้อมูล":`${s.agg==="count"?"จำนวนแถว":s.y}${s.type==="card"?"":" ตาม "+s.x}`;
 const cvDefaults=rows=>{const names=Object.keys(rows[0]),y=names.find(c=>rows.slice(0,50).every(r=>r[c]===""||!isNaN(num(r[c])))),x=names.find(c=>c!==y)||names[0];return {x,y:y||x,agg:y?"sum":"count",title:""}};
 function mkChart(c,s,host){
+  c.dataset.agg=s.agg;
   if(!cols.includes(s.x)||(!cols.includes(s.y)&&!model.m[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
   try{
     const [labels,sets]=group(data(),s);norm100(s,labels,sets);
@@ -19,10 +20,22 @@ function mkChart(c,s,host){
       type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
     return new Chart(c,{type,data:{labels,datasets:sets.map((g,k)=>{const col=g.name===null?color:PAL[k%12];
         return {label:g.name===null?(s.title||autoName(s)):g.name||"(ว่าง)",data:g.data,...(pie?{backgroundColor:labels.map((_,i)=>PAL[i%12]),borderColor:"#fff"}:{backgroundColor:soft?col+"55":col,borderColor:col,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
-      options:{maintainAspectRatio:false,color:"#444",borderColor:"#e1dfdd",onClick:(e,hit)=>{if(hit.length){const v=labels[hit[0].index];setTimeout(()=>crossFilter(s,v))}},
+      options:{maintainAspectRatio:false,color:"#444",borderColor:"#e1dfdd",onClick:(e,hit)=>{if(P&&hit.length){const v=labels[hit[0].index];setTimeout(()=>crossFilter(s,v))}},
         indexAxis:HB.includes(s.type)?"y":"x",scales:ST.includes(s.type)?{x:{stacked:true},y:{stacked:true}}:{},plugins:{legend:{display:pie||sets[0].name!==null}}}});
   }catch(e){host.textContent="วาดกราฟไม่ได้: "+e.message;return null}
 }
+/* กราฟบนกระดาษ: พื้นหลัง ไฮไลท์แท่ง และรายละเอียดเมื่อชี้ */
+Chart.register({id:"cvHover",
+  beforeUpdate(ch){if(!ch.canvas.closest("#cvstage")||ch.config.type!=="bar")return;
+    ch.canvas.style.pointerEvents="auto";ch.data.datasets.forEach(d=>{if(d.type&&d.type!=="bar")return;d.hoverBackgroundColor="#F2C80F";d.hoverBorderColor="#252423";d.hoverBorderWidth=2});
+    const fmt=v=>v.toLocaleString("th-TH",{maximumFractionDigits:2}),t=ch.options.plugins.tooltip;
+    t.callbacks.afterBody=items=>{const i=items[0];if(!i)return[];
+      const all=i.dataset.data.map(Number).filter(Number.isFinite),v=Number(i.raw);if(!all.length||!Number.isFinite(v))return[];
+      const sum=all.reduce((a,b)=>a+b,0),diff=v-sum/all.length,out=["อันดับ "+(all.filter(x=>x>v).length+1)+" จาก "+all.length,(diff<0?"ต่ำกว่า":"สูงกว่า")+"ค่าเฉลี่ย "+fmt(Math.abs(diff))];
+      if(["sum","count"].includes(ch.canvas.dataset.agg)&&sum>0&&all.every(x=>x>=0))out.push("สัดส่วน "+fmt(v*100/sum)+"% ของทั้งหมด");
+      return out}},
+  beforeDraw(ch){if(!ch.canvas.closest("#cvstage"))return;const x=ch.ctx;x.save();x.globalCompositeOperation="destination-over";x.fillStyle="#f3f8fa";x.fillRect(0,0,ch.width,ch.height);x.restore()}
+});
 const geo=(d,it)=>{const s=d.style;s.left=it.x+"px";s.top=it.y+"px";s.width=it.w+"px";it.t==="text"?s.minHeight=it.h+"px":s.height=it.h+"px";
   const v=d.querySelector("svg");if(v){const y1=it.flip?it.h:0,y2=it.flip?0:it.h;v.setAttribute("width",it.w);v.setAttribute("height",Math.max(it.h,1));
     v.querySelectorAll("line").forEach(l=>{l.setAttribute("x1",0);l.setAttribute("x2",it.w);l.setAttribute("y1",y1);l.setAttribute("y2",y2)})}};
