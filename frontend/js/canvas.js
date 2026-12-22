@@ -8,7 +8,8 @@ const cdb=async(m,f)=>{const d=await db;return new Promise((ok,no)=>{const t=d.t
 const put=()=>{clearTimeout(T);if(!dirty||!name)return;dirty=false;cdb("readwrite",o=>o.put({name,doc:cv})).catch(()=>{})};
 const save=()=>{dirty=true;clearTimeout(T);T=setTimeout(put,400)};
 window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}return cdb("readwrite",o=>o.delete(n)).catch(()=>{})};
-const autoName=s=>`${s.agg==="count"?"จำนวนแถว":s.y} ตาม ${s.x}`;
+const autoName=s=>`${s.agg==="count"?"จำนวนแถว":s.y}${s.type==="card"?"":" ตาม "+s.x}`;
+const cvDefaults=rows=>{const names=Object.keys(rows[0]),y=names.find(c=>rows.slice(0,50).every(r=>r[c]===""||!isNaN(num(r[c])))),x=names.find(c=>c!==y)||names[0];return {x,y:y||x,agg:y?"sum":"count",title:""}};
 function mkChart(c,s,host){
   if(!cols.includes(s.x)||(!cols.includes(s.y)&&!model.m[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
   try{
@@ -33,7 +34,7 @@ const handles=(d,it)=>(it.t==="line"||it.t==="arrow"?["nw","se"]:["nw","ne","sw"
       if(it.t==="image")h=w/ar;else if(k.includes("s"))h=Math.max(mh,o.h+dy);else h=Math.max(mh,o.h-dy);
       if(!k.includes("s"))y=o.y+o.h-h;
       Object.assign(it,{x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)});geo(d,it)};
-    g.onpointerup=g.onpointercancel=()=>{g.onpointermove=g.onpointerup=g.onpointercancel=null;save()}};
+    g.onpointerup=g.onpointercancel=()=>{g.onpointermove=g.onpointerup=g.onpointercancel=null;if(it.t==="chart"&&it.spec.type==="card")upd(it);save()}};
   d.append(g)});
 const down=(e,it,d)=>{
   if(P||e.button>0||e.target.closest(".h")||d.querySelector("[contenteditable=true]"))return;
@@ -46,12 +47,13 @@ const edit=(d,it)=>{const t=d.querySelector(".tx");d.querySelectorAll(".h").forE
   t.onblur=()=>{t.contentEditable="false";it.text=t.innerText;save();upd(it)}};
 function mk(it){
   const d=el("div",{className:"cvi "+it.t}),s=d.style;d.dataset.id=it.id;s.opacity=it.op??1;
-  if(it.t==="text"){const t=el("div",{className:"tx",textContent:it.text});Object.assign(t.style,{fontSize:(it.fs||8)+"px",color:it.color,fontWeight:it.bold?700:400,textAlign:it.align,whiteSpace:"pre-wrap",wordBreak:"break-word",lineHeight:1.3});d.append(t)}
+  if(it.t==="text"){const t=el("div",{className:"tx",textContent:it.text});Object.assign(t.style,{fontFamily:cvFont(it.ff),fontSize:(it.fs||8)+"px",color:it.color,fontWeight:it.bold?700:400,fontStyle:it.italic?"italic":"normal",textDecoration:[it.under&&"underline",it.strike&&"line-through"].filter(Boolean).join(" ")||"none",textAlign:it.align,whiteSpace:"pre-wrap",wordBreak:"break-word",lineHeight:it.lh||1.3,letterSpacing:(it.ls||0)+"px",background:it.back||"transparent"});d.append(t)}
   else if(it.t==="rect"||it.t==="ellipse"){s.background=it.nofill?"transparent":it.fill;s.border=`${it.sw}px solid ${it.stroke}`;if(it.t==="ellipse")s.borderRadius="50%"}
   else if(it.t==="line"||it.t==="arrow"){const a=it.t==="arrow";
     d.innerHTML=`<svg style="position:absolute;left:0;top:0;overflow:visible">${a?`<defs><marker id="m${it.id}" markerWidth="4" markerHeight="4" refX="3" refY="2" orient="auto"><path d="M0,0L4,2L0,4z" fill="${it.stroke}"/></marker></defs>`:""}<line stroke="${it.stroke}" stroke-width="${it.sw}" stroke-linecap="round"${a?` marker-end="url(#m${it.id})"`:""}/><line stroke="transparent" stroke-width="${Math.max(16,it.sw)}"/></svg>`}
   else if(it.t==="image"){const i=el("img",{src:it.src,draggable:false});i.style.cssText="width:100%;height:100%;display:block;pointer-events:none";d.append(i)}
-  else{const b=el("div",{className:"cvb"}),c=el("canvas");b.append(c);d.append(el("div",{className:"cvt",textContent:it.spec.title||autoName(it.spec)}),b);d._go=()=>{d._ch=mkChart(c,it.spec,b)}}
+  else{const b=el("div",{className:"cvb"}),c=el("canvas");b.append(c);const h=el("div",{className:"cvt",textContent:it.spec.title||autoName(it.spec)});Object.assign(h.style,{fontFamily:cvFont(it.ff),fontSize:(it.tfs||14)+"px",color:it.tc||""});d.style.fontFamily=cvFont(it.ff);d.append(h,b);
+    d._go=it.spec.src?async()=>{try{d._ch=await cvDraw(it,b)}catch(e){b.textContent="วาดกราฟไม่ได้: "+e.message}}:()=>{d._ch=mkChart(c,it.spec,b)}}
   geo(d,it);d.onpointerdown=e=>down(e,it,d);d.ondblclick=()=>{if(it.t==="text"&&!P)edit(d,it)};
   if(it.id===S&&!P){d.classList.add("sel");handles(d,it)}
   return d}
@@ -77,8 +79,26 @@ function sync(){
   if(!it){p.textContent="เลือกวัตถุบนแคนวาสเพื่อแก้ไข · ดับเบิลคลิกข้อความเพื่อพิมพ์ · ลบด้วยปุ่ม Delete";return}
   const L=(t,n)=>{const l=el("label",{textContent:t+" "});l.append(n);p.append(l)},set=(k,v)=>{it[k]=v;upd(it);save()},
     inp=(k,type,ex={})=>{const i=el("input",{type,...ex,value:it[k]??""});i.oninput=()=>set(k,["number","range"].includes(type)?+i.value:i.value);return i};
-  if(it.t==="text"){L("ขนาด",inp("fs","number",{min:8,max:200}));L("สี",inp("color","color"));const bb=btn("B",()=>set("bold",!it.bold));bb.style.fontWeight=700;p.append(bb);
-    const al=el("select");for(const [v,t] of [["left","ซ้าย"],["center","กลาง"],["right","ขวา"]])al.append(el("option",{value:v,textContent:t}));al.value=it.align;al.onchange=()=>set("align",al.value);L("จัดวาง",al)}
+  const choose=(list,val,fn)=>{const q=el("select");for(const [v,t] of list)q.append(el("option",{value:v,textContent:t}));q.value=val;q.onchange=()=>fn(q.value);return q},
+    toggle=(text,on,fn,css,title)=>{const b=btn(text,()=>{fn();sync()});b.style.cssText=css;b.title=title;b.setAttribute("aria-label",title);b.setAttribute("aria-pressed",!!on);return b},
+    font=()=>L("ฟอนต์",choose([["","ค่าเริ่มต้น"],...CV_FONTS.map(f=>[f,f])],it.ff||"",v=>set("ff",v)));
+  if(it.t==="text"){font();L("ขนาด",inp("fs","number",{min:8,max:300}));L("สี",inp("color","color"));
+    p.append(toggle("B",it.bold,()=>set("bold",!it.bold),"font-weight:700","ตัวหนา"),toggle("I",it.italic,()=>set("italic",!it.italic),"font-style:italic","ตัวเอียง"),
+      toggle("U",it.under,()=>set("under",!it.under),"text-decoration:underline","ขีดเส้นใต้"),toggle("S",it.strike,()=>set("strike",!it.strike),"text-decoration:line-through","ขีดฆ่า"));
+    for(const [v,t,n] of [["left","⇤","ชิดซ้าย"],["center","↔","กึ่งกลาง"],["right","⇥","ชิดขวา"],["justify","☰","ชิดซ้ายขวา"]])p.append(toggle(t,it.align===v,()=>set("align",v),"",n));
+    L("ระยะบรรทัด",choose([1,1.15,1.3,1.5,2].map(v=>[v,v]),it.lh||1.3,v=>set("lh",+v)));L("ระยะอักษร",inp("ls","number",{min:-5,max:30,step:.5}));
+    const bk=el("input",{type:"color",value:it.back||"#ffffff"});bk.oninput=()=>set("back",bk.value);L("พื้นข้อความ",bk);p.append(btn("ไม่มีพื้น",()=>set("back","")))}
+  if(it.t==="chart"){const s=it.spec,re=(k,v)=>{s[k]=v;upd(it);save();sync()};
+    const t=el("input",{type:"text",value:s.title||"",placeholder:autoName(s)});t.onchange=()=>re("title",t.value);L("ชื่อกราฟ",t);font();
+    L("ขนาดชื่อ",inp("tfs","number",{min:8,max:80}));L("สีชื่อ",inp("tc","color"));
+    if(s.src){L("ชนิด",choose(CV_TYPES,s.type,v=>re("type",v)));
+      const col=el("input",{type:"color",value:s.hex||"#118dff"});col.onchange=()=>re("hex",col.value);L("สีกราฟ",col);
+      const box=el("span");box.style.display="contents";p.append(box);
+      cvSources().then(all=>{const src=all.find(x=>x.file===s.src.file&&x.table===s.src.table);if(!src||!box.isConnected)return;
+        const names=Object.keys(src.rows[0]).map(c=>[c,c]),add=(t,n)=>{const l=el("label",{textContent:t+" "});l.append(n);box.append(l)};
+        add("ตาราง",choose(all.map((x,i)=>[i,x.label]),all.indexOf(src),v=>{const x=all[v];it.spec={...s,...cvDefaults(x.rows),type:s.type,src:{file:x.file,table:x.table}};upd(it);save();sync()}));
+        add("แกน X",choose(names,s.x,v=>re("x",v)));add("ค่า",choose(names,s.y,v=>re("y",v)));add("คำนวณ",choose(CV_AGG,s.agg,v=>re("agg",v)))})}
+    else L("ชนิด",choose(TYPES.map(([v,n])=>[v,n]),s.type,v=>re("type",v)))}
   if(["rect","ellipse","line","arrow"].includes(it.t)){
     if(it.t==="rect"||it.t==="ellipse"){L("พื้น",inp("fill","color"));const nf=el("input",{type:"checkbox",checked:!!it.nofill});nf.onchange=()=>set("nofill",nf.checked);L("ไม่เติมสี",nf)}
     L("ขอบ",inp("stroke","color"));L("หนา",inp("sw","number",{min:0,max:40}));
@@ -87,7 +107,8 @@ function sync(){
   p.append(btn("นำมาหน้าสุด",()=>order(1)),btn("ส่งไปหลังสุด",()=>order(0)),btn("ลบ",del))}
 function ui(){
   const v=V(),t=el("div",{className:"bar cvtools"}),B=(x,f)=>t.append(btn(x,f));
-  B("T ข้อความ",()=>add({t:"text",w:360,h:60,text:"ดับเบิลคลิกเพื่อแก้ไขข้อความ",fs:32,color:"#252423",bold:false,align:"left"}));
+  for(const [label,text,fs,bold,w] of [["T หัวเรื่อง","เพิ่มหัวเรื่อง",56,true,640],["T หัวข้อย่อย","เพิ่มหัวข้อย่อย",32,true,460],["T เนื้อหา","เพิ่มข้อความเนื้อหา",18,false,360]])
+    B(label,()=>add({t:"text",w,h:Math.round(fs*1.4),text,fs,color:"#252423",bold,align:"left",ff:"Sarabun"}));
   B("▭ สี่เหลี่ยม",()=>add({t:"rect",w:240,h:140,fill:"#118dff",stroke:"#0b5cad",sw:0,op:1}));
   B("○ วงกลม",()=>add({t:"ellipse",w:160,h:160,fill:"#e66c37",stroke:"#a8401a",sw:0,op:1}));
   B("╱ เส้น",()=>add({t:"line",w:240,h:0,stroke:"#252423",sw:4,op:1}));
@@ -102,6 +123,8 @@ function ui(){
   B("🖼 รูปภาพ",()=>fi.click());
   selChart=el("select",{ariaLabel:"เลือกกราฟจาก Report"});t.append(selChart);
   B("+ วางกราฟ (โต้ตอบได้)",()=>{const s=specs[selChart.value];if(s)add({t:"chart",w:560,h:340,spec:JSON.parse(JSON.stringify(s,(k,x)=>k==="pos"?undefined:x))})});
+  B("+ กราฟจากตารางอื่น",async()=>{const all=await cvSources();if(!all.length)return alert("ยังไม่มีตาราง");
+    const x=all.find(a=>a.file!==current||a.table)||all[0];add({t:"chart",w:560,h:340,spec:{...cvDefaults(x.rows),type:"bar",src:{file:x.file,table:x.table}}})});
   const sz=el("select",{id:"cvsize",ariaLabel:"ขนาดหน้า"});sz.append(...SZ.map((z,i)=>el("option",{value:i,textContent:z[2]})));
   sz.onchange=()=>{cv.size=[SZ[sz.value][0],SZ[sz.value][1]];save();fit()};
   const bg=el("input",{id:"cvbg",type:"color",ariaLabel:"สีพื้นหลังหน้า"});bg.oninput=()=>{cv.bg=bg.value;save();fit()};
