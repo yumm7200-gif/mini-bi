@@ -101,3 +101,24 @@ button:hover{background:var(--rail)}
 #cvribbon .cvlist button,#cvmenu button{text-align:left;justify-content:flex-start;border:0;box-shadow:none}
 #cvmenu hr{width:100%;border:0;border-top:1px solid #8884;margin:3px 0}
 #cvribbon #cvprops{position:static;margin:0;padding:6px 10px;border-top:1px solid #8884}
+
+/* พับส่วนหัว / แถบข้าง */
+#ribbon h1{height:34px}
+.shbtn{font-size:12px}#ribbon h1 .shbtn{padding:2px 8px;border:0;background:transparent}
+#ribbon h1 .shbtn:last-child{margin-left:auto;margin-right:220px}
+html.hide-head{--rh:35px}html.hide-head #rgroups{display:none}
+#theme{top:5px}
+html.hide-side #tabs{display:none}html.hide-side body{padding-left:8px}html.hide-side #foot{left:0}
+html.hide-side #welcome{margin-left:0}
+@media (max-width:600px){#ribbon h1 .shbtn:last-child{margin-right:190px}}
+/* หน้าตาปุ่มและแท็บ */
+#ribbon button,#cvribbon button,#cvribbon summary,#cvprops select,#cvprops input[type=number],#rgroups select{border-radius:8px}
+.bi{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-right:6px}
+#ribbon button.dng,#cvribbon button.dng{background:#d6455018;border-color:transparent;color:var(--color-danger)}
+#file{border-radius:8px}#file::file-selector-button{font:inherit;padding:5px 12px;margin-right:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;cursor:pointer}
+#cvribbon{top:var(--rh);border-radius:10px;border:1px solid var(--line)}
+#cvribbon .cvtabs{background:var(--rail);border-radius:10px 10px 0 0}
+#cvribbon .cvtabs button[aria-pressed=true]{color:#1f3f99;border-bottom-color:#1f3f99}
+:root[data-theme=dark] #cvribbon .cvtabs button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #cvribbon .cvtabs button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}}
+.cvrow{gap:8px;min-height:40px}
