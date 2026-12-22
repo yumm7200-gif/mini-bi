@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mini BI</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f2c811'/%3E%3Crect x='6' y='16' width='5' height='10' rx='1' fill='%23252423'/%3E%3Crect x='13.5' y='11' width='5' height='15' rx='1' fill='%23252423'/%3E%3Crect x='21' y='6' width='5' height='20' rx='1' fill='%23252423'/%3E%3C/svg%3E">
+<script>try{const t=localStorage.getItem("mini-bi-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:ital,wght@0,400;0,700;1,400;1,700&family=Kanit:ital,wght@0,400;0,700;1,400;1,700&family=Prompt:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans+Thai:wght@400;700&family=Mitr:wght@400;700&family=Mali:ital,wght@0,400;0,700;1,400;1,700&family=Charm:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="fluent-buttons.css">
+<link rel="stylesheet" href="css/theme.css">
+</head><body>
+<header id="ribbon"><h1><i></i>Mini BI</h1><div id="theme" role="group" aria-label="ธีมสี"><button data-m="auto">Auto</button><button data-m="light">☀ สว่าง</button><button data-m="dark">☾ มืด</button></div><div id="rgroups">
+<div class="bar rgrp" data-cap="Get data"><input type="file" id="file" accept=".csv,.xlsx,.xls" aria-label="เปิดไฟล์ข้อมูล"><button id="demo" class="btn-secondary">ใช้ข้อมูลตัวอย่าง</button>
+<button id="dbload" class="btn-secondary">จากฐานข้อมูล</button>
+<select id="sheet" aria-label="ชีต" hidden></select><label><input type="checkbox" id="dedupe"> ลบแถวซ้ำ</label></div>
+<div class="bar rgrp" data-cap="Recent files">ไฟล์ล่าสุด <select id="recent" aria-label="ไฟล์ล่าสุด"></select><button id="forget" class="btn-subtle btn-danger-text">ลบจากรายการ</button><span id="saved" role="status"></span></div>
+</div></header>
+<section id="welcome"><div class="wcard">
+<h2>ยินดีต้อนรับสู่ Mini BI</h2><p>เริ่มจากนำเข้าข้อมูล หรือเปิดไฟล์ที่เคยใช้งานต่อได้ทันที</p>
+<div class="wdrop"><div class="wbtns"><button id="wimport" class="btn-primary btn-lg">นำเข้าไฟล์</button><button id="wopen" class="btn-secondary btn-lg" aria-expanded="false" disabled>เปิดไฟล์เดิม</button><button id="wdbload" class="btn-secondary btn-lg">จากฐานข้อมูล</button></div>
+<p>หรือลากไฟล์ .csv / .xlsx / .xls มาวางตรงนี้</p></div>
+<div id="wlist" hidden></div><p id="wnone">ยังไม่มีไฟล์ที่เคยเปิด</p><p id="wmsg" role="status"></p>
+<button id="wdemo" class="btn-subtle">ใช้ข้อมูลตัวอย่าง</button></div></section>
+<div id="app" hidden>
+<nav class="bar" id="tabs"></nav><div id="dataview" hidden></div><div id="modelview" hidden></div><div id="daxview" hidden><div id="query"></div><div id="measures"></div></div><div id="tmdlview" hidden></div><div id="canvasview" hidden></div><div id="report">
+<div id="tools"><button id="exit" class="btn-secondary">ออกจากโหมดพรีเซนต์ (Esc)</button> <button id="reset" class="btn-secondary">จัดวางใหม่</button> <button id="uncross" class="btn-subtle" hidden>ล้างตัวกรองจากการคลิก</button> <button id="lock" class="btn-secondary" aria-pressed="false">ล็อกตำแหน่ง</button> <button id="snap" class="btn-secondary" aria-pressed="false">จัดชิดตาราง</button> <span id="pdfwrap"><button id="pdf" class="btn-secondary" aria-haspopup="true">ส่งออก PDF ▾</button><span id="pdfmenu" hidden><button id="pdfpage" class="btn-subtle">ส่งออก PDF</button><button id="pdfall" class="btn-subtle">ส่งออกกราฟทั้งหมด</button><button id="pdfcrop" class="btn-subtle">ครอปพื้นที่รูป</button></span></span></div>
+<div id="rbody"><main id="canvas"><div id="kpi"></div><div id="grid"></div><div class="bar"><button id="add" class="btn-primary">+ เพิ่มกราฟ</button></div><details class="card"><summary>ตารางข้อมูล (100 แถวแรก)</summary><div class="scroll"><table id="table"></table></div></details></main><aside id="panes"><section class="pane" id="p-filters" data-t="Filters"><div class="card" style="margin-bottom:12px">
+<div class="head"><strong>ตัวกรอง</strong><button id="clear" class="btn-subtle">ล้างตัวกรอง</button></div>
+<div class="bar"><input type="search" id="search" placeholder="ค้นหาทุกคอลัมน์" aria-label="ค้นหาทุกคอลัมน์"><span id="found"></span></div>
+<div id="filters"></div></div>
+</section><section class="pane" id="p-viz" data-t="Visualizations"><div id="vtabs"><button data-t="build" aria-pressed="true">Build visual</button><button data-t="format" aria-pressed="false">Format</button><button data-t="analytics" aria-pressed="false">Analytics</button></div><div id="vbody"></div><div class="bar"><details id="kpipick"><summary>เลือกตัวเลขสรุป</summary><div id="kpilist" class="list"></div></details><button id="export" class="btn-secondary">ดาวน์โหลด CSV ที่กรองแล้ว</button></div>
+<div class="bar"><strong>แนะนำกราฟ</strong><span id="ideas" class="bar" style="margin:0"></span></div>
+</section></aside></div>
+</div></div>
+<footer id="foot"><span class="pg">Page 1</span></footer>
+<script src="js/canvas-extra.js"></script>
+<script src="js/core.js"></script>
+<script src="js/model-dax.js"></script>
+<script src="js/canvas.js"></script>
+<script src="js/welcome.js"></script>
+<script src="js/db.js"></script>
+<script src="js/report-tables.js"></script>
+<script src="js/shell.js"></script>
+</body></html>
