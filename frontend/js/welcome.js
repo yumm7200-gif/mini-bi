@@ -8,6 +8,7 @@ function sync(){
 }
 new MutationObserver(sync).observe($("recent"),{childList:true});sync();
 $("wimport").onclick=()=>$("file").click();
+$("wdbload").onclick=()=>$("dbload").click();
 O.onclick=()=>{L.hidden=!L.hidden;O.setAttribute("aria-expanded",String(!L.hidden))};
 $("wdemo").onclick=()=>$("demo").click();
 W.ondragover=e=>{e.preventDefault();W.classList.add("drag")};

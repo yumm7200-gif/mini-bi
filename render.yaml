@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: mini-bi-api
+    runtime: node
+    rootDir: api
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: prod
+      - key: DATABASE_URL_PROD
+        sync: false
+      - key: DATABASE_URL_DEV
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: PORT
+        value: 3000

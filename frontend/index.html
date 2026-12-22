@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mini BI</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f2c811'/%3E%3Crect x='6' y='16' width='5' height='10' rx='1' fill='%23252423'/%3E%3Crect x='13.5' y='11' width='5' height='15' rx='1' fill='%23252423'/%3E%3Crect x='21' y='6' width='5' height='20' rx='1' fill='%23252423'/%3E%3C/svg%3E">
 <script>try{const t=localStorage.getItem("mini-bi-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
@@ -16,7 +17,7 @@
 </div></header>
 <section id="welcome"><div class="wcard">
 <h2>ยินดีต้อนรับสู่ Mini BI</h2><p>เริ่มจากนำเข้าข้อมูล หรือเปิดไฟล์ที่เคยใช้งานต่อได้ทันที</p>
-<div class="wdrop"><div class="wbtns"><button id="wimport" class="btn-primary btn-lg">นำเข้าไฟล์</button><button id="wopen" class="btn-secondary btn-lg" aria-expanded="false" disabled>เปิดไฟล์เดิม</button></div>
+<div class="wdrop"><div class="wbtns"><button id="wimport" class="btn-primary btn-lg">นำเข้าไฟล์</button><button id="wopen" class="btn-secondary btn-lg" aria-expanded="false" disabled>เปิดไฟล์เดิม</button><button id="wdbload" class="btn-secondary btn-lg">จากฐานข้อมูล</button></div>
 <p>หรือลากไฟล์ .csv / .xlsx / .xls มาวางตรงนี้</p></div>
 <div id="wlist" hidden></div><p id="wnone">ยังไม่มีไฟล์ที่เคยเปิด</p><p id="wmsg" role="status"></p>
 <button id="wdemo" class="btn-subtle">ใช้ข้อมูลตัวอย่าง</button></div></section>
