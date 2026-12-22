@@ -1,0 +1,73 @@
+/* ===== Button tokens (Light) — เปลี่ยนธีมแก้ที่นี่ที่เดียว ===== */
+:root{
+  --color-bg:#fff; --color-text:#242424; --color-border:#d1d1d1;
+  --color-hover:#f5f5f5; --color-active:#e0e0e0;
+  --color-brand:#0067c0; --color-brand-hover:#005ba1; --color-brand-active:#004c87; --color-on-brand:#fff;
+  --color-danger:#c50f1f; --color-danger-hover:#a80000; --color-danger-active:#8c0000;
+  --color-disabled-bg:#f0f0f0; --color-disabled-text:#bdbdbd;
+  --radius-md:4px; --gap:8px;
+  --font-ui:"Segoe UI","Leelawadee UI","Noto Sans Thai",system-ui,sans-serif;
+}
+
+/* ===== Dark: ตามเครื่องอัตโนมัติ หรือบังคับด้วย <html data-theme="dark|light"> ===== */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --color-bg:#292827;--color-text:#f3f2f1;--color-border:#484644;--color-hover:#3b3a39;--color-active:#484644;
+  --color-brand:#4aa8ff;--color-brand-hover:#6cb8ff;--color-brand-active:#8ec9ff;--color-on-brand:#1b1a19;
+  --color-danger:#f1707b;--color-danger-hover:#f48c95;--color-danger-active:#f7a8af;
+  --color-disabled-bg:#323130;--color-disabled-text:#797775;}}
+:root[data-theme="dark"]{
+  --color-bg:#292827;--color-text:#f3f2f1;--color-border:#484644;--color-hover:#3b3a39;--color-active:#484644;
+  --color-brand:#4aa8ff;--color-brand-hover:#6cb8ff;--color-brand-active:#8ec9ff;--color-on-brand:#1b1a19;
+  --color-danger:#f1707b;--color-danger-hover:#f48c95;--color-danger-active:#f7a8af;
+  --color-disabled-bg:#323130;--color-disabled-text:#797775;}
+
+/* ===== Base ===== */
+.btn,.btn-primary,.btn-secondary,.btn-subtle,.btn-danger{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:32px;padding:0 12px;box-sizing:border-box;
+  border:1px solid var(--color-border);border-radius:var(--radius-md);
+  background:var(--color-bg);color:var(--color-text);
+  font:600 14px/20px var(--font-ui);cursor:pointer;user-select:none;
+  transition:background-color .1s,border-color .1s,transform .05s;
+}
+.btn:not(:disabled,[aria-disabled=true],[aria-busy=true]):hover{background:var(--color-hover)}
+.btn:not(:disabled,[aria-disabled=true],[aria-busy=true]):active{background:var(--color-active);transform:scale(.98)}
+
+/* ===== Variants ===== */
+.btn-primary{background:var(--color-brand);border-color:var(--color-brand);color:var(--color-on-brand)}
+.btn-primary:not(:disabled,[aria-disabled=true],[aria-busy=true]):hover{background:var(--color-brand-hover);border-color:var(--color-brand-hover)}
+.btn-primary:not(:disabled,[aria-disabled=true],[aria-busy=true]):active{background:var(--color-brand-active);border-color:var(--color-brand-active);transform:scale(.98)}
+
+.btn-secondary:not(:disabled,[aria-disabled=true],[aria-busy=true]):hover{background:var(--color-hover)}
+.btn-secondary:not(:disabled,[aria-disabled=true],[aria-busy=true]):active{background:var(--color-active);transform:scale(.98)}
+
+.btn-subtle{background:transparent;border-color:transparent}
+.btn-subtle:not(:disabled,[aria-disabled=true],[aria-busy=true]):hover{background:var(--color-hover)}
+.btn-subtle:not(:disabled,[aria-disabled=true],[aria-busy=true]):active{background:var(--color-active);transform:scale(.98)}
+.btn-subtle.btn-danger-text:not(:disabled){color:var(--color-danger)}
+
+.btn-danger{background:var(--color-danger);border-color:var(--color-danger);color:#fff}
+.btn-danger:not(:disabled,[aria-disabled=true],[aria-busy=true]):hover{background:var(--color-danger-hover);border-color:var(--color-danger-hover)}
+.btn-danger:not(:disabled,[aria-disabled=true],[aria-busy=true]):active{background:var(--color-danger-active);border-color:var(--color-danger-active);transform:scale(.98)}
+
+/* ===== Focus / Disabled ===== */
+.btn:focus-visible,.btn-primary:focus-visible,.btn-secondary:focus-visible,.btn-subtle:focus-visible,.btn-danger:focus-visible{
+  outline:2px solid var(--color-brand);outline-offset:2px}
+.btn:disabled,.btn-primary:disabled,.btn-secondary:disabled,.btn-subtle:disabled,.btn-danger:disabled{
+  background:var(--color-disabled-bg);border-color:var(--color-disabled-bg);color:var(--color-disabled-text);cursor:not-allowed;transform:none}
+.btn-subtle:disabled{background:transparent;border-color:transparent}
+
+/* ===== Size / Icon / Loading ===== */
+.btn-sm{min-height:24px;padding:0 8px;font-size:12px;line-height:16px}
+.btn-lg{min-height:40px;padding:0 20px;font-size:16px}
+.btn__icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5}
+/* ใช้คู่กัน: class="is-loading" aria-busy="true" aria-disabled="true" และให้ JS ข้าม click/Enter/Space ตอนกำลังโหลด */
+.is-loading{cursor:progress;opacity:.85}
+.is-loading .btn__icon{display:none}
+.is-loading::before{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:btn-spin .7s linear infinite}
+@keyframes btn-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.is-loading::before{animation-duration:2s}.btn,.btn-primary,.btn-secondary,.btn-subtle,.btn-danger{transition:none}}
+
+/* ===== Toolbar / Action bar ===== */
+.toolbar{display:flex;align-items:center;gap:var(--gap);padding:8px 12px;background:var(--color-bg);border-bottom:1px solid var(--color-border);font-family:var(--font-ui)}
+.toolbar__end{margin-left:auto;display:flex;gap:var(--gap)}
