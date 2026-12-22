@@ -8,7 +8,7 @@ const cdb=async(m,f)=>{const d=await db;return new Promise((ok,no)=>{const t=d.t
 const put=()=>{clearTimeout(T);if(!dirty||!name)return;dirty=false;cdb("readwrite",o=>o.put({name,doc:cv})).catch(()=>{})};
 const save=()=>{dirty=true;clearTimeout(T);T=setTimeout(put,400)};
 window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}return cdb("readwrite",o=>o.delete(n)).catch(()=>{})};
-const autoName=s=>`${s.agg==="count"?"จำนวนแถว":s.y}${s.type==="card"?"":" ตาม "+s.x}`;
+const autoName=s=>s.type==="rawtable"?"ตารางข้อมูล":`${s.agg==="count"?"จำนวนแถว":s.y}${s.type==="card"?"":" ตาม "+s.x}`;
 const cvDefaults=rows=>{const names=Object.keys(rows[0]),y=names.find(c=>rows.slice(0,50).every(r=>r[c]===""||!isNaN(num(r[c])))),x=names.find(c=>c!==y)||names[0];return {x,y:y||x,agg:y?"sum":"count",title:""}};
 function mkChart(c,s,host){
   if(!cols.includes(s.x)||(!cols.includes(s.y)&&!model.m[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
@@ -91,7 +91,10 @@ function sync(){
   if(it.t==="chart"){const s=it.spec,re=(k,v)=>{s[k]=v;upd(it);save();sync()};
     const t=el("input",{type:"text",value:s.title||"",placeholder:autoName(s)});t.onchange=()=>re("title",t.value);L("ชื่อกราฟ",t);font();
     L("ขนาดชื่อ",inp("tfs","number",{min:8,max:80}));L("สีชื่อ",inp("tc","color"));
-    if(s.src){L("ชนิด",choose(CV_TYPES,s.type,v=>re("type",v)));
+    if(s.type==="rawtable"){L("แถวต่อหน้า",choose([5,10,15,25,50,75,100].map(n=>[n,n]),s.rows,v=>{s.page=0;re("rows",+v)}));
+      const pn=el("input",{type:"number",min:1,value:(s.page||0)+1});pn.onchange=()=>re("page",Math.max(0,(+pn.value||1)-1));L("หน้าข้อมูล",pn);
+      L("ขนาดอักษร",choose([9,11,13,15,18,22].map(n=>[n,n]),s.fs||13,v=>re("fs",+v)))}
+    else if(s.src){L("ชนิด",choose(CV_TYPES,s.type,v=>re("type",v)));
       const col=el("input",{type:"color",value:s.hex||"#118dff"});col.onchange=()=>re("hex",col.value);L("สีกราฟ",col);
       const box=el("span");box.style.display="contents";p.append(box);
       cvSources().then(all=>{const src=all.find(x=>x.file===s.src.file&&x.table===s.src.table);if(!src||!box.isConnected)return;
@@ -186,5 +189,7 @@ addEventListener("keydown",e=>{if(V().hidden)return;
 const _d=draw;draw=()=>{_d();if(!V().hidden&&stage()&&!stage().querySelector("[contenteditable=true]"))render()};
 window.showCanvas=async()=>{
   if(name!==current){put();name=current;const r=await cdb("readonly",o=>o.get(current)).catch(()=>null);cv=r?.doc||blank();cv.cur=Math.min(cv.cur||0,cv.pages.length-1);S=null}
-  if(!stage())ui();render()};
+  if(!stage())ui();render();if(pending){const spec=pending;pending=null;add({t:"chart",w:1140,h:580,spec})}};
+let pending=null;
+window.cvSendTable=spec=>{pending=spec;openView("canvasview")};
 })();

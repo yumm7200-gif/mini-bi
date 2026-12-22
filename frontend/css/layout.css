@@ -122,3 +122,11 @@ html.hide-side #welcome{margin-left:0}
 :root[data-theme=dark] #cvribbon .cvtabs button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) #cvribbon .cvtabs button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}}
 .cvrow{gap:8px;min-height:40px}
+
+/* มุมมองตาราง */
+.tvtabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px;border-bottom:1px solid var(--line)}.tvtabs button{white-space:nowrap}
+#dataview .tvtabs button[aria-pressed=true]{background:var(--accent);color:var(--card);border-color:var(--accent)}
+.tvbar{margin:8px 0}
+.tvwrap td,.tvwrap th,table.cvraw td,table.cvraw th{border:1px solid var(--line);padding:4px 8px}
+table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw th+th{text-align:left}
+.cvi.chart table.cvraw td+td,.cvi.chart table.cvraw th+th{text-align:left}

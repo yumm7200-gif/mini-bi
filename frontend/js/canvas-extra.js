@@ -42,6 +42,13 @@ async function cvDraw(it,host){
   host.replaceChildren();
   if(!src){host.textContent="ไม่พบตารางต้นทาง (ไฟล์อาจถูกลบจากรายการ)";return null}
   const names=Object.keys(src.rows[0]);
+  if(s.type==="rawtable"){
+    const size=s.rows||25,last=Math.max(0,Math.ceil(src.rows.length/size)-1),from=Math.min(s.page||0,last)*size,
+      t=el("table"),w=el("div"),row=(a,tag)=>{const tr=el("tr");a.forEach(v=>tr.append(el(tag,{textContent:v})));return tr};
+    t.className="cvraw";t.style.cssText=`width:100%;border-collapse:collapse;font-size:${s.fs||13}px`;
+    t.append(row(names,"th"),...src.rows.slice(from,from+size).map(r=>row(names.map(c=>r[c]),"td")));
+    w.style.cssText="position:absolute;inset:0;overflow:auto";w.append(t);host.append(w);return null;
+  }
   if((s.type!=="card"&&!names.includes(s.x))||(s.agg!=="count"&&!names.includes(s.y))){host.textContent="เลือกคอลัมน์ใหม่ที่แถบด้านบน";return null}
   const r=cvAggregate(src.rows,s),fmt=v=>v==null?"–":v.toLocaleString("th-TH",{maximumFractionDigits:2}),
     color=s.hex||"#118DFF",font=cvFont(it.ff);

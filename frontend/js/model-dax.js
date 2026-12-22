@@ -102,21 +102,37 @@ function renameCol(o){
   refresh();showData();
 }
 let tableName="";
-function showData(){
-  const pick=el("select",{ariaLabel:"เลือกตาราง"});pick.append(...["",...Object.keys(model.t)].map(t=>el("option",{value:t,textContent:t||"ข้อมูล (ตารางหลัก)"})));
-  if(!model.t[tableName])tableName="";pick.value=tableName;pick.onchange=()=>{tableName=pick.value;showData()};
-  if(tableName)return $("dataview").replaceChildren(pick,grid(model.t[tableName]));
+const tv={key:"0",page:0,size:25,seq:0};
+async function showData(){
+  const seq=++tv.seq,all=await cvSources();if(seq!==tv.seq)return;
+  const keys=all.map(x=>x.file===current?(x.table?"m:"+x.table:"0"):x.file+"\u0001"+x.table);
+  let i=keys.indexOf(tv.key);if(i<0){i=0;tv.key=keys[0];tv.page=0}
+  const src=all[i];if(!src)return $("dataview").replaceChildren();
+  const main=tv.key==="0",names=main?cols:Object.keys(src.rows[0]),rows=main?raw:src.rows;
+  const go=k=>{tv.key=keys[k];tv.page=0;showData()};
+  const tabs=el("div",{className:"tvtabs"}),prev=btn("‹ ตารางก่อน",()=>go(i-1)),next=btn("ตารางถัดไป ›",()=>go(i+1));
+  prev.disabled=!i;next.disabled=i===all.length-1;tabs.append(prev);
+  all.forEach((x,k)=>{const t=btn(k?x.label:"ข้อมูล (ตารางหลัก)",()=>go(k));t.setAttribute("aria-pressed",k===i);tabs.append(t)});tabs.append(next);
   const head=el("tr");
-  head.append(...cols.map(c=>{const th=el("th",{textContent:(c in model.c?"ƒ ":"")+c+" "}),type=el("select",{ariaLabel:"ชนิดของ "+c});
+  if(!main)head.append(...names.map(c=>el("th",{textContent:c})));
+  else head.append(...cols.map(c=>{const th=el("th",{textContent:(c in model.c?"ƒ ":"")+c+" "}),type=el("select",{ariaLabel:"ชนิดของ "+c});
     for(const [v,t] of [["","ชนิดข้อมูล"],["num","ตัวเลข"],["text","ข้อความ"],["date","วันที่"]])type.append(el("option",{value:v,textContent:t}));
     type.onchange=()=>{const fn={num,text:String,date:day}[type.value];if(!fn)return;
       const next=raw.map(r=>r[c]===""?"":fn(r[c])),bad=next.filter(v=>v===""||Number.isNaN(v)).length-raw.filter(r=>r[c]==="").length;
       if(bad&&!confirm(`${bad} ค่าแปลงไม่ได้และจะกลายเป็นค่าว่าง ดำเนินการต่อ?`))return showData();
       raw.forEach((r,i)=>r[c]=Number.isNaN(next[i])?"":next[i]);refresh();showData()};
     if(!model.d.includes(c)||c in model.c)th.append(el("br"),type,btn("เปลี่ยนชื่อ",()=>renameCol(c)),btn("ลบ",()=>{if(cols.length<2||!confirm("ลบคอลัมน์ "+c+"?"))return;delete model.c[c];raw.forEach(r=>delete r[c]);delete filters[c];refresh();showData()}));return th}));
-  const table=el("table"),wrap=el("div",{className:"scroll card"});
-  table.append(head,...raw.slice(0,200).map(r=>{const tr=el("tr");tr.append(...cols.map(c=>el("td",{textContent:r[c]})));return tr}));
-  wrap.append(table);$("dataview").replaceChildren(pick,el("p",{textContent:`${raw.length} แถว ${cols.length} คอลัมน์ (แสดง 200 แถวแรก)`}),wrap);
+  const pages=Math.max(1,Math.ceil(rows.length/tv.size));tv.page=Math.min(tv.page,pages-1);
+  const from=tv.page*tv.size,table=el("table"),wrap=el("div",{className:"scroll card tvwrap"});
+  table.append(head,...rows.slice(from,from+tv.size).map(r=>{const tr=el("tr");tr.append(...names.map(c=>el("td",{textContent:r[c]})));return tr}));
+  wrap.append(table);
+  const size=el("select",{ariaLabel:"จำนวนแถวต่อหน้า"});size.append(...[25,50,75,100].map(n=>el("option",{value:n,textContent:n+" แถว"})));
+  size.value=tv.size;size.onchange=()=>{tv.size=+size.value;tv.page=0;showData()};
+  const back=btn("‹",()=>{tv.page--;showData()}),fwd=btn("›",()=>{tv.page++;showData()});back.disabled=!tv.page;fwd.disabled=tv.page>=pages-1;
+  const bar=el("div",{className:"bar tvbar"});
+  bar.append("แสดง",size,back,el("span",{textContent:`หน้า ${tv.page+1} / ${pages}`}),fwd,el("span",{textContent:`${rows.length} แถว ${names.length} คอลัมน์`}),
+    btn("ส่งตารางไปแคนวาส",()=>cvSendTable({type:"rawtable",src:{file:src.file,table:src.table},title:src.label,rows:Math.min(tv.size,25),page:tv.page*Math.ceil(tv.size/25)})));
+  $("dataview").replaceChildren(tabs,bar,wrap);
 }
 function showDax(kind="m",name=""){
   const box=el("div",{className:"card"}),q=el("textarea",{ariaLabel:"สูตร DAX",placeholder:kind==="m"?"ยอดรวม = SUM([ยอดขาย])":"ภาษี = [ยอดขาย] * 0.07",value:name?name+" = "+model[kind][name]:""}),msg=el("p",{role:"status"});
