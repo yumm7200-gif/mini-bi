@@ -63,7 +63,9 @@ async function load(rows,name){
   $("kpilist").replaceChildren(...n.filter(vis).map(c=>{const l=el("label"),b=el("input",{type:"checkbox",checked:kpi.includes(c)});
     b.onchange=()=>{kpi=b.checked?[...kpi,c]:kpi.filter(k=>k!==c);draw();queueSave()};l.append(b,c);return l}));
   $("app").hidden=false;buildFilters(old);draw();showSuggest();
-  [...$("tabs").children].find(x=>x.getAttribute("aria-pressed")==="true")?.click();
+  const slug=location.hash.replace(/^#/,"").toLowerCase();
+  if(window.openView)window.openView(["report","table","model","dax","tmdl","canvas"].includes(slug)?slug:"report",false);
+  else [...$("tabs").children].find(x=>x.getAttribute("aria-pressed")==="true")?.click();
 }
 function buildFilters(old){
   filters={};$("search").value=old?.search||"";
@@ -261,7 +263,7 @@ $("recent").onchange=async()=>{const f=await get($("recent").value);if(f){$("she
 $("forget").onclick=async()=>{
   const name=$("recent").value;if(!name||!confirm(`ลบ "${name}" และการตั้งค่าที่บันทึกไว้?`))return;
   clearTimeout(timer);await store("readwrite",o=>o.delete(name));window.cdel?.(name);
-  if(name===current){current="";raw=[];$("app").hidden=true}
+  if(name===current){current="";raw=[];$("app").hidden=true;window.setRoute?.("welcome","หน้าแรก",false)}
   $("saved").textContent="";listRecent();
 };
 listRecent();

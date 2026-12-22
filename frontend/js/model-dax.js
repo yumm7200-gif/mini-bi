@@ -244,9 +244,15 @@ function showTMDL(){
   $("tmdlview").replaceChildren(q,btn("นำไปใช้กับโมเดล",()=>{try{fromTMDL(q.value);refresh();showTMDL()}catch(e){msg.textContent="ผิดพลาด: "+e.message}}),msg);
 }
 const icon=p=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${p}"/></svg>`;
-const VIEWS=[["report","Report view",icon("M4 20V11M10 20V4M16 20V8M22 20H2"),()=>draw()],["dataview","Table view",icon("M3 4h18v16H3zM3 10h18M9 4v16"),showData],
-  ["modelview","Model view",icon("M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"),showModel],["daxview","DAX query view","DAX",()=>{showQuery();showDax()}],["tmdlview","TMDL view","TMDL",showTMDL],["canvasview","Canvas view",icon("M3 5h18v14H3zM7 15l3-4 3 3 2-2 3 3"),()=>window.showCanvas()]];
-$("tabs").append(...VIEWS.map(([id,t,html,show],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>{VIEWS.forEach(v=>$(v[0]).hidden=v[0]!==id);[...$("tabs").children].forEach(x=>x.setAttribute("aria-pressed",x===b));show()}});b.setAttribute("aria-pressed",!i);return b}));
+const VIEWS=[["report","Report view",icon("M4 20V11M10 20V4M16 20V8M22 20H2"),()=>draw(),"report","Report"],["dataview","Table view",icon("M3 4h18v16H3zM3 10h18M9 4v16"),showData,"table","Table"],
+  ["modelview","Model view",icon("M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"),showModel,"model","Model"],["daxview","DAX query view","DAX",()=>{showQuery();showDax()},"dax","DAX"],["tmdlview","TMDL view","TMDL",showTMDL,"tmdl","TMDL"],["canvasview","Canvas view",icon("M3 5h18v14H3zM7 15l3-4 3 3 2-2 3 3"),()=>window.showCanvas(),"canvas","Canvas"]];
+const setRoute=(slug,label,push=true)=>{try{const target="#"+slug;if(location.hash!==target){history[push?"pushState":"replaceState"](null,"",location.pathname+location.search+target)}document.title=label?`Mini BI — ${label}`:"Mini BI"}catch{}};
+window.setRoute=setRoute;
+const openView=(id,push=true)=>{const v=VIEWS.find(x=>x[0]===id||x[4]===id)||VIEWS[0],idx=VIEWS.indexOf(v);VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",i===idx));v[3]();if(!$("app").hidden)setRoute(v[4],v[5],push)};
+window.openView=openView;
+$("tabs").append(...VIEWS.map(([id,t,html],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>openView(id,true)});b.setAttribute("aria-pressed",!i);return b}));
+addEventListener("hashchange",()=>{if($("app").hidden)return;const slug=location.hash.replace(/^#/,"").toLowerCase();if(VIEWS.some(v=>v[4]===slug))openView(slug,false)});
+if(!location.hash)setRoute("welcome","หน้าแรก",false);
 const lib=(src,ok)=>new Promise((res,no)=>{if(ok())return res();document.head.append(el("script",{src,onload:res,onerror:()=>no(Error("โหลดไลบรารีไม่ได้ ต้องต่ออินเทอร์เน็ต"))}))});
 const JSPDF="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",H2C="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
 const themeVar=(k,d)=>getComputedStyle(document.body).getPropertyValue(k).trim()||d;
