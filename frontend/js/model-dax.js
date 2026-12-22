@@ -1,0 +1,347 @@
+let model={m:{},c:{},t:{},r:[],h:[],d:[]};
+const vis=c=>!model.h.includes(c);
+function parse(src){
+  const re=/\s*(?:("(?:[^"]|"")*")|(\d+(?:\.\d+)?)|\[([^\]]*)\]|('[^']*')|([\p{L}_][\p{L}\p{M}\p{N}_]*)|(<>|<=|>=|&&|\|\||[-+*\/&=<>(),]))/uy,t=[];
+  src=src.replace(/(\/\/|--).*$/gm,"").trim();
+  while(re.lastIndex<src.length){const at=re.lastIndex,m=re.exec(src);if(!m)throw Error("อ่านสูตรไม่ได้ที่: "+src.slice(at,at+15));
+    const i=m.slice(1).findIndex(x=>x!==undefined);t.push([["str","num","ref","tbl","id","op"][i],m[i+1]])}
+  let p=0;const is=v=>t[p]&&(t[p][0]==="op"||t[p][0]==="id")&&t[p][1].toUpperCase()===v,need=v=>{if(!is(v))throw Error("ต้องมี "+v);p++};
+  const LV=[["||"],["&&"],["=","<>","<",">","<=",">="],["&"],["+","-"],["*","/"]];
+  const bin=l=>{if(l===LV.length)return unary();let a=bin(l+1);while(t[p]?.[0]==="op"&&LV[l].includes(t[p][1])){const o=t[p++][1];a=["bin",o,a,bin(l+1)]}return a};
+  const unary=()=>{
+    if(is("-")){p++;return["bin","-",["num",0],unary()]}
+    const [k,v]=t[p++]||[];
+    if(k==="num")return["num",+v];if(k==="str")return["num",v.slice(1,-1).replace(/""/g,'"')];
+    const qual=T=>{const r=unary();if(cols.includes(T+"."+r[1]))r[1]=T+"."+r[1];return r};
+    if(k==="ref")return["ref",v];if(k==="tbl")return t[p]?.[0]==="ref"?qual(v.slice(1,-1)):["tbl"];
+    if(v==="("){const e=bin(0);need(")");return e}
+    if(k!=="id")throw Error("สูตรไม่สมบูรณ์");
+    if(is("(")){p++;const a=[];if(!is(")"))do a.push(bin(0));while(is(",")&&++p);need(")");return["call",v.toUpperCase(),a]}
+    return t[p]?.[0]==="ref"?qual(v):["var",v];
+  };
+  const top=()=>{const vars=[];while(is("VAR")){p++;const n=t[p++][1];need("=");vars.push([n,bin(0)])}if(vars.length)need("RETURN");return["let",vars,bin(0)]};
+  const tree=top();if(p<t.length)throw Error("มีส่วนเกินหลัง: "+t[p][1]);return tree;
+}
+const val=v=>v===""||v==null?null:typeof v==="string"&&/^0\d/.test(v.trim())?v:isNaN(num(v))?v:num(v);
+const apply=f=>base().filter(r=>f.every(p=>p[1](r)));
+let depth=0;
+function run(n,e){
+  const [k,a,b,c]=n,go=(x,o)=>run(x,o?{...e,...o}:e);
+  if(k==="num")return a;
+  if(k==="tbl")return e.rows;
+  if(k==="let"){const vars={...e.vars};for(const [name,x] of a)vars[name]=go(x,{vars});return go(b,{vars})}
+  if(k==="var")return a in (e.vars||{})?e.vars[a]:e.rows;
+  if(k==="ref"){
+    if(model.m[a]){const f=e.row?[...e.f,[null,r=>r===e.row]]:e.f;return measure(a,f,e.row?apply(f):e.rows)}
+    if(!cols.includes(a))throw Error("ไม่พบคอลัมน์หรือเมชเชอร์ ["+a+"]");
+    if(!e.row)throw Error("["+a+"] ต้องอยู่ในฟังก์ชันรวม เช่น SUM(["+a+"])");
+    return val(e.row[a]);
+  }
+  if(k==="bin"){const x=go(b),y=go(c);
+    switch(a){case"+":return x+y;case"-":return x-y;case"*":return x*y;case"/":return y?x/y:null;case"&":return String(x??"")+String(y??"");
+      case"=":return x===y;case"<>":return x!==y;case"<":return x<y;case">":return x>y;case"<=":return x<=y;case">=":return x>=y;case"&&":return !!(x&&y);default:return !!(x||y)}}
+  const x=i=>go(b[i]),col=()=>{if(b[0]?.[0]!=="ref")throw Error(a+" ต้องการชื่อคอลัมน์");if(!cols.includes(b[0][1]))throw Error("ไม่พบคอลัมน์ ["+b[0][1]+"]");return b[0][1]};
+  const nums=list=>list.filter(v=>typeof v==="number"),sum=v=>v.reduce((s,y)=>s+y,0);
+  const agg=(f,v)=>!v.length?null:f==="SUM"?sum(v):f==="AVERAGE"?sum(v)/v.length:f==="COUNT"?v.length:v.reduce((p,q)=>Math[f.toLowerCase()](p,q));
+  if(["SUM","AVERAGE","MIN","MAX","COUNT"].includes(a)){const c=col();return agg(a,nums(e.rows.map(r=>val(r[c]))))}
+  if(["SUMX","AVERAGEX","MINX","MAXX","COUNTX"].includes(a))return agg(a.slice(0,-1),nums(x(0).map(row=>go(b[1],{row}))));
+  if(a==="COUNTA"||a==="DISTINCTCOUNT"){const c=col(),v=e.rows.map(r=>r[c]).filter(v=>v!=="");return a==="COUNTA"?v.length:new Set(v).size}
+  if(a==="COUNTROWS")return x(0).length;
+  if(a==="FILTER")return x(0).filter(row=>go(b[1],{row}));
+  if(a==="ALL"){if(!b.length||b[0][0]!=="ref")return base();const c=col();return apply(e.f.filter(p=>p[0]!==c))}
+  if(a==="CALCULATE"){
+    let f=e.row?[...e.f,[null,r=>r===e.row]]:[...e.f];const add=[];
+    for(const q of b.slice(1)){
+      if(q[1]==="ALL"||q[1]==="REMOVEFILTERS"){const c=q[2][0]?.[0]==="ref"&&q[2][0][1];f=c?f.filter(p=>p[0]!==c):[]}
+      else if(q[1]==="FILTER"){
+        const t0=q[2][0];
+        if(t0?.[0]==="call"&&(t0[1]==="ALL"||t0[1]==="REMOVEFILTERS")){const c0=t0[2][0]?.[0]==="ref"&&t0[2][0][1];f=c0?f.filter(p=>p[0]!==c0):[]}
+        const set=new Set(go(q,{f,rows:apply(f)}));add.push([null,r=>set.has(r)])}
+      else{const find=t=>Array.isArray(t)?t[0]==="ref"&&cols.includes(t[1])?t[1]:t.map(find).find(Boolean):null,c=find(q);
+        f=f.filter(p=>p[0]!==c);add.push([c,row=>go(q,{row})])}}
+    f=[...f,...add];return go(b[0],{f,rows:apply(f),row:null});
+  }
+  if(a==="IF")return x(0)?x(1):b[2]?x(2):null;
+  if(a==="SWITCH"){const v=x(0);let i=1;for(;i+1<b.length;i+=2)if(x(i)===v)return x(i+1);return i<b.length?x(i):null}
+  if(a==="DIVIDE"){const d=x(1);return d?x(0)/d:b[2]?x(2):null}
+  if(a==="ROUND"){const m=10**x(1);return Math.round(x(0)*m)/m}
+  const F={RELATED:p=>p,AND:(p,q)=>!!(p&&q),OR:(p,q)=>!!(p||q),NOT:p=>!p,ABS:Math.abs,INT:Math.floor,BLANK:()=>null,TRUE:()=>true,FALSE:()=>false,ISBLANK:p=>p==null,COALESCE:(...v)=>v.find(y=>y!=null)??null,
+    CONCATENATE:(p,q)=>String(p??"")+String(q??""),LEFT:(p,q=1)=>String(p).slice(0,q),RIGHT:(p,q=1)=>String(p).slice(-q),LEN:p=>String(p??"").length,UPPER:p=>String(p).toUpperCase(),
+    YEAR:p=>+day(p).slice(0,4)||null,MONTH:p=>+day(p).slice(5,7)||null,DAY:p=>+day(p).slice(8)||null};
+  if(!F[a])throw Error("ยังไม่รองรับฟังก์ชัน "+a);
+  return F[a](...b.map((_,i)=>x(i)));
+}
+function measure(name,f,rows){if(depth>30)throw Error("สูตรอ้างอิงวนกัน");depth++;try{return run(parse(model.m[name]),{f,rows})}finally{depth--}}
+const evalM=(n,f,rows)=>{try{return measure(n,f,rows)}catch{return null}};
+function applyCols(){
+  for(const r of raw)for(const n of model.d)delete r[n];
+  model.d=[];
+  model.r=model.r.filter(x=>model.t[x.table]&&x.from in raw[0]);
+  for(const {from,table,to} of model.r){
+    const map=new Map(model.t[table].map(r=>[String(r[to]),r])),names=Object.keys(model.t[table][0]).filter(c=>c!==to);
+    for(const c of names){const n=table+"."+c;model.d.push(n);for(const r of raw)r[n]=map.get(String(r[from]))?.[c]??""}
+  }
+  model.d.push(...Object.keys(model.c));cols=Object.keys(raw[0]);for(const [n,src] of Object.entries(model.c)){try{const t=parse(src),v=raw.map(row=>run(t,{f:[],rows:raw,row})??"");raw.forEach((r,i)=>r[n]=v[i]);cols=Object.keys(raw[0])}catch(e){console.warn(n,e)}}cols=Object.keys(raw[0])}
+function refresh(){
+  const keep=snapshot();cols=Object.keys(raw[0]);applyCols();
+  specs=specs.filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
+  if(!specs.length)specs.push({x:cols[0],y:cols[0],agg:"count",type:"bar"});
+  kpi=kpi.filter(c=>cols.includes(c));
+  $("kpilist").replaceChildren(...numeric().filter(vis).map(c=>{const l=el("label"),b=el("input",{type:"checkbox",checked:kpi.includes(c)});b.onchange=()=>{kpi=b.checked?[...kpi,c]:kpi.filter(k=>k!==c);draw();queueSave()};l.append(b,c);return l}));
+  buildFilters(keep);queueSave();
+}
+const btn=(t,f)=>{const k=String(t);return el("button",{textContent:t,onclick:f,className:/^ลบ/.test(k)?"btn-subtle btn-danger-text":/^(บันทึกสูตร|นำไปใช้|สร้าง$|เรียกใช้|▶|\+ วางกราฟ)/.test(k)?"btn-primary":/^(แก้ไข|เปลี่ยนชื่อ)/.test(k)?"btn-subtle":""})};
+function renameCol(o){
+  const n=prompt("ชื่อใหม่ของคอลัมน์",o)?.trim();if(!n||n===o)return;if(cols.includes(n)||model.m[n])return alert("ชื่อซ้ำ");
+  raw=raw.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k===o?n:k,v])));
+  model.r.forEach(x=>{if(x.from===o)x.from=n});model.h=model.h.map(c=>c===o?n:c);
+  for(const g of [model.m,model.c])for(const k in g)g[k]=g[k].split("["+o+"]").join("["+n+"]");
+  if(o in model.c){model.c[n]=model.c[o];delete model.c[o]}
+  for(const s of specs)for(const k of ["x","y","series"])if(s[k]===o)s[k]=n;
+  kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}
+  refresh();showData();
+}
+let tableName="";
+function showData(){
+  const pick=el("select",{ariaLabel:"เลือกตาราง"});pick.append(...["",...Object.keys(model.t)].map(t=>el("option",{value:t,textContent:t||"ข้อมูล (ตารางหลัก)"})));
+  if(!model.t[tableName])tableName="";pick.value=tableName;pick.onchange=()=>{tableName=pick.value;showData()};
+  if(tableName)return $("dataview").replaceChildren(pick,grid(model.t[tableName]));
+  const head=el("tr");
+  head.append(...cols.map(c=>{const th=el("th",{textContent:(c in model.c?"ƒ ":"")+c+" "}),type=el("select",{ariaLabel:"ชนิดของ "+c});
+    for(const [v,t] of [["","ชนิดข้อมูล"],["num","ตัวเลข"],["text","ข้อความ"],["date","วันที่"]])type.append(el("option",{value:v,textContent:t}));
+    type.onchange=()=>{const fn={num,text:String,date:day}[type.value];if(!fn)return;
+      const next=raw.map(r=>r[c]===""?"":fn(r[c])),bad=next.filter(v=>v===""||Number.isNaN(v)).length-raw.filter(r=>r[c]==="").length;
+      if(bad&&!confirm(`${bad} ค่าแปลงไม่ได้และจะกลายเป็นค่าว่าง ดำเนินการต่อ?`))return showData();
+      raw.forEach((r,i)=>r[c]=Number.isNaN(next[i])?"":next[i]);refresh();showData()};
+    if(!model.d.includes(c)||c in model.c)th.append(el("br"),type,btn("เปลี่ยนชื่อ",()=>renameCol(c)),btn("ลบ",()=>{if(cols.length<2||!confirm("ลบคอลัมน์ "+c+"?"))return;delete model.c[c];raw.forEach(r=>delete r[c]);delete filters[c];refresh();showData()}));return th}));
+  const table=el("table"),wrap=el("div",{className:"scroll card"});
+  table.append(head,...raw.slice(0,200).map(r=>{const tr=el("tr");tr.append(...cols.map(c=>el("td",{textContent:r[c]})));return tr}));
+  wrap.append(table);$("dataview").replaceChildren(pick,el("p",{textContent:`${raw.length} แถว ${cols.length} คอลัมน์ (แสดง 200 แถวแรก)`}),wrap);
+}
+function showDax(kind="m",name=""){
+  const box=el("div",{className:"card"}),q=el("textarea",{ariaLabel:"สูตร DAX",placeholder:kind==="m"?"ยอดรวม = SUM([ยอดขาย])":"ภาษี = [ยอดขาย] * 0.07",value:name?name+" = "+model[kind][name]:""}),msg=el("p",{role:"status"});
+  const save=()=>{const m=q.value.match(/^\s*([^=\[\]]+?)\s*=([\s\S]+)$/);if(!m)return msg.textContent="เขียนในรูป ชื่อ = สูตร";
+    const [,n,src]=m,had=model[kind][n];
+    if(n!==name&&(model.m[n]!==undefined||cols.includes(n)))return msg.textContent="ชื่อนี้ถูกใช้แล้ว";
+    try{const t=parse(src);model[kind][n]=src.trim();
+      if(kind==="m")measure(n,flt(),data());else raw.forEach(row=>run(t,{f:[],rows:raw,row}))}
+    catch(e){if(had===undefined)delete model[kind][n];else model[kind][n]=had;return msg.textContent="ผิดพลาด: "+e.message}
+    if(name&&name!==n){delete model[kind][name];if(kind==="c")raw.forEach(r=>delete r[name])}
+    refresh();showDax()};
+  box.append(el("strong",{textContent:kind==="m"?"เมชเชอร์":"คอลัมน์คำนวณ"}),q,btn("บันทึกสูตร",save),msg,
+    el("small",{textContent:"รองรับ: SUM AVERAGE MIN MAX COUNT COUNTA DISTINCTCOUNT COUNTROWS SUMX AVERAGEX MINX MAXX COUNTX CALCULATE FILTER ALL REMOVEFILTERS IF SWITCH DIVIDE ROUND COALESCE ISBLANK YEAR MONTH DAY และ VAR…RETURN | คอลัมน์: "+cols.map(c=>"["+c+"]").join(" ")}));
+  const list=el("div",{className:"card"});
+  for(const k of ["m","c"])for(const n in model[k]){const row=el("div",{className:"bar"}),v=k==="m"?evalM(n,flt(),data()):null;
+    row.append(el("code",{textContent:(k==="c"?"ƒ ":"∑ ")+n+" = "+model[k][n]+(v!=null?"  →  "+v.toLocaleString("th-TH"):"")}),btn("แก้ไข",()=>showDax(k,n)),
+      btn("ลบ",()=>{if(!confirm("ลบ "+n+"?"))return;delete model[k][n];if(k==="c"){raw.forEach(r=>delete r[n]);delete filters[n]}refresh();showDax()}));list.append(row)}
+  const bar=el("div",{className:"bar"});bar.append(btn("+ เมชเชอร์ใหม่",()=>showDax("m")),btn("+ คอลัมน์ใหม่",()=>showDax("c")));
+  $("measures").replaceChildren(bar,box,list);
+}
+function grid(rows){
+  const keys=Object.keys(rows[0]||{}),wrap=el("div",{className:"scroll card"}),t=el("table");
+  const tr=(cells,tag)=>{const r=el("tr");r.append(...cells.map(v=>el(tag,{textContent:v??""})));return r};
+  t.append(tr(keys,"th"),...rows.slice(0,200).map(r=>tr(keys.map(k=>r[k]),"td")));wrap.append(t);return wrap;
+}
+function relate(from,table,to){
+  const keys=model.t[table].map(r=>String(r[to]));
+  if(new Set(keys).size!==keys.length)return `"${table}.${to}" มีค่าซ้ำ ใช้เป็นฝั่ง 1 ไม่ได้`;
+  model.r=[...model.r.filter(x=>x.table!==table),{from,table,to}];return "";
+}
+async function addTables(file){
+  const buf=await file.arrayBuffer();let wb;
+  if(/\.csv$/i.test(file.name)){let t;try{t=new TextDecoder("utf-8",{fatal:true}).decode(buf)}catch{t=new TextDecoder("windows-874").decode(buf)}wb=XLSX.read(t,{type:"string",raw:true})}
+  else wb=XLSX.read(buf,{cellDates:true});
+  for(const sh of wb.SheetNames){
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[sh],{defval:""});if(!rows.length)continue;
+    for(const r of rows)for(const k in r)if(r[k] instanceof Date){const d=new Date(r[k].getTime()+18e5);r[k]=day(`${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`)}
+    const name=(wb.SheetNames.length>1?sh:file.name.replace(/\.\w+$/,"")).replace(/[.\[\]']/g,"_");
+    if(name==="ข้อมูล")continue;model.t[name]=rows;
+    const key=Object.keys(rows[0]).find(c=>cols.includes(c));if(key)relate(key,name,key);
+  }
+  refresh();showModel();
+}
+function box(title,fields,prefix,key){
+  const c=el("div",{className:"card"});c.dataset.t=key;c.append(el("strong",{textContent:title}));
+  for(const f of fields){const full=prefix+f,l=el("label"),b=el("input",{type:"checkbox",checked:vis(full)});
+    b.onchange=()=>{model.h=b.checked?model.h.filter(h=>h!==full):[...model.h,full];refresh()};l.append(b," "+f);c.append(l)}
+  return c;
+}
+function showModel(){
+  const file=el("input",{type:"file",accept:".csv,.xlsx,.xls",ariaLabel:"เพิ่มตาราง"});file.onchange=()=>file.files[0]&&addTables(file.files[0]);
+  const sel=(label,list)=>{const q=el("select",{ariaLabel:label});q.append(el("option",{value:"",textContent:label}),...list.map(v=>el("option",{value:v,textContent:v})));return q};
+  const from=sel("คอลัมน์ในตารางหลัก",cols.filter(c=>!model.d.includes(c))),tb=sel("ตารางมิติ",Object.keys(model.t)),to=sel("คอลัมน์คีย์",[]),msg=el("span",{role:"status"});
+  tb.onchange=()=>to.replaceChildren(...Object.keys(model.t[tb.value]?.[0]||{}).map(v=>el("option",{value:v,textContent:v})));
+  const bar=el("div",{className:"bar"});bar.append("เพิ่มตาราง",file);
+  const make=el("div",{className:"bar"});make.append("ความสัมพันธ์ (หลายต่อหนึ่ง)",from,tb,to,btn("สร้าง",()=>{if(!from.value||!tb.value)return msg.textContent="เลือกให้ครบ";const e=relate(from.value,tb.value,to.value);if(e)return msg.textContent=e;refresh();showModel()}),msg);
+  const rels=el("div");rels.append(...model.r.map(x=>{const d=el("div",{className:"bar"});d.append(`ข้อมูล[${x.from}] * → 1 ${x.table}[${x.to}]`,btn("ลบ",()=>{model.r=model.r.filter(y=>y!==x);refresh();showModel()}));return d}));
+  const star=el("div",{id:"star"}),L=el("div"),M=el("div"),R=el("div");
+  M.append(box("ข้อมูล (Fact)",cols.filter(c=>!model.d.includes(c)||c in model.c),"",""));
+  Object.keys(model.t).forEach((t,i)=>{const b=box(t,Object.keys(model.t[t][0]).filter(c=>!model.r.some(x=>x.table===t&&x.to===c)),t+".",t);
+    b.append(btn("ลบตาราง",()=>{delete model.t[t];refresh();showModel()}));(i%2?L:R).append(b)});
+  star.append(L,M,R);
+  $("modelview").replaceChildren(bar,make,rels,el("p",{textContent:"เอาเครื่องหมายถูกออกเพื่อซ่อนฟิลด์จากหน้ารายงาน"}),star);
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),o=star.getBoundingClientRect(),f=M.getBoundingClientRect();
+  const add=(tag,a,text)=>{const n=document.createElementNS(ns,tag);for(const k in a)n.setAttribute(k,a[k]);if(text)n.textContent=text;svg.append(n)};
+  for(const x of model.r){const d=[...star.querySelectorAll(".card")].find(c=>c.dataset.t===x.table).getBoundingClientRect(),right=d.left>f.left;
+    const x1=(right?f.right:f.left)-o.left,x2=(right?d.left:d.right)-o.left,y1=f.top-o.top+24,y2=d.top-o.top+24,s=right?1:-1;
+    add("line",{x1,y1,x2,y2,"stroke-width":2});add("text",{x:x1+s*8-4,y:y1-6,stroke:"none"},"*");add("text",{x:x2-s*10-3,y:y2-6,stroke:"none"},"1")}
+  star.append(svg);
+}
+function runQuery(src){
+  src=src.trim().replace(/^EVALUATE\s+/i,"");
+  const name=src.replace(/^'|'$/g,"");if(model.t[name])return model.t[name];
+  const tree=parse(src),env={f:flt(),rows:data()},body=tree[2];
+  if(!tree[1].length&&body[0]==="call"&&["ROW","SUMMARIZECOLUMNS"].includes(body[1])){
+    const args=body[2],keys=[],pairs=[];
+    for(let i=0;i<args.length;i++){if(args[i][0]==="ref")keys.push(args[i][1]);else{pairs.push([args[i][1],args[i+1]]);i++}}
+    const groups=new Map();for(const r of env.rows){const k=JSON.stringify(keys.map(c=>String(r[c])));if(!groups.has(k))groups.set(k,r)}
+    if(!keys.length)groups.set("[]",null);
+    return [...groups].map(([k])=>{const v=JSON.parse(k),f=[...env.f,...keys.map((c,i)=>[c,r=>String(r[c])===v[i]])],e={f,rows:apply(f)};
+      return Object.fromEntries([...keys.map((c,i)=>[c,v[i]]),...pairs.map(([n,x])=>[n,run(x,e)])])});
+  }
+  const out=run(tree,env);return Array.isArray(out)?out:[{"ผลลัพธ์":out}];
+}
+function showQuery(){
+  if($("query").firstChild)return;
+  const q=el("textarea",{rows:6,ariaLabel:"คิวรี DAX",value:`EVALUATE\nSUMMARIZECOLUMNS([${cols.filter(vis)[0]}], "จำนวนแถว", COUNTROWS(ข้อมูล))`}),out=el("div");
+  const go=()=>{try{const rows=runQuery(q.value);out.replaceChildren(el("p",{textContent:rows.length+" แถว"}),grid(rows))}catch(e){out.replaceChildren(el("p",{textContent:"ผิดพลาด: "+e.message}))}};
+  q.onkeydown=e=>{if(e.ctrlKey&&e.key==="Enter")go()};
+  $("query").replaceChildren(q,btn("เรียกใช้ (Ctrl+Enter)",go),out);
+}
+const quote=n=>/^[\p{L}\p{M}\p{N}_]+$/u.test(n)?n:`'${n.replace(/'/g,"''")}'`,unq=n=>n.trim().replace(/^'|'$/g,"").replace(/''/g,"'");
+const hidden=n=>vis(n)?"":"\t\tisHidden\n";
+function toTMDL(){
+  const type=(rows,c)=>{const v=rows.map(r=>r[c]).filter(v=>v!=="");return v.every(x=>!isNaN(num(x)))?"double":v.every(day)?"dateTime":"string"};
+  const table=(t,rows,names,prefix)=>`table ${quote(t)}\n`+names.map(c=>`\tcolumn ${quote(c)}\n\t\tdataType: ${type(rows,c)}\n`+hidden(prefix+c)).join("");
+  let out=table("ข้อมูล",raw,cols.filter(c=>!model.d.includes(c)),"");
+  for(const n in model.c)out+=`\tcolumn ${quote(n)} = ${model.c[n].replace(/\n/g,"\n\t\t\t")}\n`+hidden(n);
+  for(const n in model.m)out+=`\tmeasure ${quote(n)} = ${model.m[n].replace(/\n/g,"\n\t\t\t")}\n`+hidden(n);
+  for(const t in model.t)out+="\n"+table(t,model.t[t],Object.keys(model.t[t][0]),t+".");
+  model.r.forEach((x,i)=>out+=`\nrelationship r${i+1}\n\tfromColumn: ข้อมูล.${quote(x.from)}\n\ttoColumn: ${quote(x.table)}.${quote(x.to)}\n`);
+  return out;
+}
+function fromTMDL(text){
+  const next={...model,m:{},c:{},r:[],h:[]},base=cols.filter(c=>!model.d.includes(c));
+  let table="",col="",expr=null,rel=null,m;
+  for(const line of text.split("\n")){const l=line.trim();if(!l)continue;
+    if(m=l.match(/^table (.+)$/)){table=unq(m[1]);expr=null}
+    else if(m=l.match(/^(measure|column) ('(?:[^']|'')+'|[^=]+?)(?:\s*=\s*(.*))?$/)){col=unq(m[2]);expr=null;
+      const g=m[1]==="measure"?next.m:m[3]!==undefined?next.c:null;
+      if(g){if(base.includes(col))throw Error("ชื่อซ้ำกับคอลัมน์ข้อมูล: "+col);g[col]=m[3];expr=[g,col]}}
+    else if(l==="isHidden")next.h.push(table==="ข้อมูล"?col:table+"."+col);
+    else if(/^relationship /.test(l)){rel={};next.r.push(rel);expr=null}
+    else if(m=l.match(/^(fromColumn|toColumn): ('(?:[^']|'')+'|[^.]+)\.(.+)$/)){if(!rel)throw Error("ไม่มีบรรทัด relationship");if(m[1]==="fromColumn")rel.from=unq(m[3]);else{rel.table=unq(m[2]);rel.to=unq(m[3])}}
+    else if(/^dataType:/.test(l))continue;
+    else if(expr)expr[0][expr[1]]+="\n"+l;
+    else throw Error("ไม่รู้จักบรรทัด: "+l);
+  }
+  for(const x of next.r)if(!base.includes(x.from)||!model.t[x.table]?.[0]||!(x.to in model.t[x.table][0]))throw Error("ความสัมพันธ์อ้างคอลัมน์ที่ไม่มี");
+  Object.values({...next.m,...next.c}).forEach(parse);
+  model=next;
+}
+function showTMDL(){
+  const q=el("textarea",{rows:24,spellcheck:false,ariaLabel:"TMDL",value:toTMDL()}),msg=el("p",{role:"status"});
+  $("tmdlview").replaceChildren(q,btn("นำไปใช้กับโมเดล",()=>{try{fromTMDL(q.value);refresh();showTMDL()}catch(e){msg.textContent="ผิดพลาด: "+e.message}}),msg);
+}
+const icon=p=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${p}"/></svg>`;
+const VIEWS=[["report","Report view",icon("M4 20V11M10 20V4M16 20V8M22 20H2"),()=>draw()],["dataview","Table view",icon("M3 4h18v16H3zM3 10h18M9 4v16"),showData],
+  ["modelview","Model view",icon("M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"),showModel],["daxview","DAX query view","DAX",()=>{showQuery();showDax()}],["tmdlview","TMDL view","TMDL",showTMDL],["canvasview","Canvas view",icon("M3 5h18v14H3zM7 15l3-4 3 3 2-2 3 3"),()=>window.showCanvas()]];
+$("tabs").append(...VIEWS.map(([id,t,html,show],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>{VIEWS.forEach(v=>$(v[0]).hidden=v[0]!==id);[...$("tabs").children].forEach(x=>x.setAttribute("aria-pressed",x===b));show()}});b.setAttribute("aria-pressed",!i);return b}));
+const lib=(src,ok)=>new Promise((res,no)=>{if(ok())return res();document.head.append(el("script",{src,onload:res,onerror:()=>no(Error("โหลดไลบรารีไม่ได้ ต้องต่ออินเทอร์เน็ต"))}))});
+const JSPDF="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",H2C="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+const themeVar=(k,d)=>getComputedStyle(document.body).getPropertyValue(k).trim()||d;
+async function toPdf(cvs,name){
+  await lib(JSPDF,()=>window.jspdf);const {jsPDF}=window.jspdf;let pdf;
+  for(const c of cvs){const o=c.width>=c.height?"l":"p";
+    if(!pdf)pdf=new jsPDF({orientation:o,unit:"pt",format:"a4"});else pdf.addPage("a4",o);
+    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight(),m=24,k=Math.min((W-2*m)/c.width,(H-2*m)/c.height);
+    pdf.addImage(c.toDataURL("image/jpeg",.92),"JPEG",(W-c.width*k)/2,m,c.width*k,c.height*k)}
+  pdf.save(name)}
+const pdfName=s=>(current||"report").replace(/\.\w+$/,"")+"-"+s+".pdf";
+function chartPages(){
+  const bg=themeVar("--card","#fff"),ink=themeVar("--ink","#000");
+  return charts.map((ch,i)=>{const t=$("grid").children[i].querySelector(".title"),src=ch.canvas,pad=24,hh=56,c=el("canvas");
+    c.width=src.width+pad*2;c.height=src.height+hh+pad;const g=c.getContext("2d");
+    g.fillStyle=bg;g.fillRect(0,0,c.width,c.height);g.fillStyle=ink;
+    g.font="600 22px 'Segoe UI','Leelawadee UI','Noto Sans Thai',sans-serif";g.fillText(t.value||t.placeholder,pad,38);
+    g.drawImage(src,pad,hh);return c})}
+async function cropPdf(){
+  await lib(H2C,()=>window.html2canvas);
+  const shot=await html2canvas($("canvas"),{backgroundColor:themeVar("--card","#fff"),scale:2});
+  const ov=el("div",{className:"cropov"}),cv=el("canvas"),box=el("div",{className:"cropbox"}),tip=el("div",{className:"croptip",textContent:"ลากเลือกพื้นที่ที่ต้องการ (Esc เพื่อยกเลิก)"});
+  cv.width=shot.width;cv.height=shot.height;cv.getContext("2d").drawImage(shot,0,0);ov.append(cv,box,tip);document.body.append(ov);
+  const done=()=>{ov.remove();removeEventListener("keydown",esc)},esc=e=>{if(e.key==="Escape")done()};addEventListener("keydown",esc);
+  let a=null;
+  cv.onpointerdown=e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);a={x:e.clientX,y:e.clientY,r:cv.getBoundingClientRect()};box.style.display="block"};
+  cv.onpointermove=e=>{if(a)Object.assign(box.style,{left:Math.min(a.x,e.clientX)+"px",top:Math.min(a.y,e.clientY)+"px",width:Math.abs(e.clientX-a.x)+"px",height:Math.abs(e.clientY-a.y)+"px"})};
+  cv.onpointerup=async e=>{if(!a)return;const r=a.r,k=cv.width/r.width,
+    x0=Math.max(r.left,Math.min(a.x,e.clientX)),y0=Math.max(r.top,Math.min(a.y,e.clientY)),x1=Math.min(r.right,Math.max(a.x,e.clientX)),y1=Math.min(r.bottom,Math.max(a.y,e.clientY));a=null;
+    if(x1-x0<10||y1-y0<10){box.style.display="none";return}
+    const c=el("canvas");c.width=Math.round((x1-x0)*k);c.height=Math.round((y1-y0)*k);
+    c.getContext("2d").drawImage(cv,(x0-r.left)*k,(y0-r.top)*k,c.width,c.height,0,0,c.width,c.height);
+    done();try{await toPdf([c],pdfName("crop"))}catch(err){alert(err.message)}};
+}
+$("pdf").onclick=()=>{$("pdfmenu").hidden=!$("pdfmenu").hidden};
+$("pdfall").onclick=async()=>{$("pdfmenu").hidden=true;if(!charts.length)return;try{await toPdf(chartPages(),pdfName("charts"))}catch(e){alert(e.message)}};
+$("pdfcrop").onclick=async()=>{$("pdfmenu").hidden=true;try{await cropPdf()}catch(e){alert(e.message)}};
+$("lock").onclick=e=>{locked=!locked;$("grid").classList.toggle("locked",locked);e.currentTarget.setAttribute("aria-pressed",locked);e.currentTarget.textContent=locked?"ปลดล็อกตำแหน่ง":"ล็อกตำแหน่ง"};
+$("snap").onclick=e=>{snap=!snap;e.currentTarget.setAttribute("aria-pressed",snap)};
+const HB=["hbar","stackbar","stackbar100"],ST=["stackcol","stackcol100","stackbar","stackbar100"],SPLIT=["bar","hbar","line","area","radar",...ST],REFT=["bar","stackcol","line","area"];
+const TYPES=[["bar","คอลัมน์แบบกลุ่ม","M5 20V12M12 20V5M19 20V9"],["stackcol","คอลัมน์ซ้อน (ใช้คู่กับ แยกตาม)","M5 20v-5M5 12v-3M12 20v-8M12 9V5M19 20v-4M19 13v-3"],["stackcol100","คอลัมน์ซ้อน 100%","M5 20v-9M5 8V4M12 20v-5M12 12V4M19 20v-11M19 6V4"],
+ ["hbar","แท่งแนวนอนแบบกลุ่ม","M4 5h8M4 12h15M4 19h11"],["stackbar","แท่งแนวนอนซ้อน","M4 5h5M12 5h3M4 12h8M15 12h5M4 19h4M11 19h3"],["stackbar100","แท่งแนวนอนซ้อน 100%","M4 5h9M16 5h4M4 12h5M12 12h8M4 19h11M18 19h2"],
+ ["line","เส้น","M3 17l5-6 4 3 8-9"],["area","พื้นที่","M3 19v-4l5-4 4 3 8-8v13z"],["pie","วงกลม","M12 3v9h9A9 9 0 1 1 12 3z"],
+ ["doughnut","โดนัท","M12 3a9 9 0 1 0 9 9h-5a4 4 0 1 1-4-4z"],["radar","เรดาร์","M12 3l8 6-3 10H7L4 9z"],["polarArea","โพลาร์","M12 12V3M12 12l8 5M12 12l-8 5"]];
+function norm100(s,labels,sets){if(!/100$/.test(s.type))return;labels.forEach((_,j)=>{const tot=sets.reduce((a,g)=>a+(Number(g.data[j])||0),0)||1;sets.forEach(g=>{g.data[j]=(Number(g.data[j])||0)/tot*100})})}
+function refLines(s,sets,labels){
+  if(!REFT.includes(s.type))return [];const out=[];
+  const ref=(label,v,c)=>out.push({type:"line",label,data:labels.map(()=>v),borderColor:c,borderDash:[6,4],borderWidth:2,pointRadius:0,fill:false,order:-1});
+  if(s.avg){const v=sets[0].data.filter(x=>typeof x==="number");if(v.length)ref("ค่าเฉลี่ย",v.reduce((a,b)=>a+b,0)/v.length,"#E66C37")}
+  if(s.target!=null&&s.target!==""&&!isNaN(+s.target))ref("เป้าหมาย",+s.target,"#D64550");
+  return out}
+let sel=0,vtab="build";
+const pick=i=>{if(sel!==i){sel=i;mountPane()}};
+function mountPane(){
+  const cards=[...$("grid").children];if(!cards.length)return;
+  if(sel>=cards.length)sel=0;
+  cards.forEach((c,i)=>c.classList.toggle("sel",i===sel));
+  const c=cards[sel],s=specs[sel],set=c._set,ts=set.querySelector("[data-k=type] select"),parts=[],vb=$("vbody");
+  vb.dataset.tab=vtab;[...$("vtabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===vtab));
+  const fld=(txt,node)=>{const l=el("label",{textContent:txt});l.append(node);return l};
+  const repaint=()=>ts.dispatchEvent(new Event("change"));
+  if(vtab==="build"){
+    const tg=el("div",{className:"tg"});
+    TYPES.forEach(([v,n,d])=>{const b=el("button",{title:n,innerHTML:icon(d),onclick:()=>{ts.value=v;repaint();mountPane()}});b.setAttribute("aria-label",n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
+    parts.push(tg);
+  }
+  if(vtab==="format"){
+    const ti=el("input",{value:s.title||"",placeholder:c._name.placeholder,oninput:()=>{c._name.value=ti.value;c._name.dispatchEvent(new Event("input"))}});
+    parts.push(fld("หัวข้อ",ti));
+  }
+  parts.push(set);
+  if(vtab==="analytics"){
+    if(!REFT.includes(s.type))parts.push(el("p",{textContent:"ใช้ได้กับคอลัมน์ คอลัมน์ซ้อน เส้น และพื้นที่"}));
+    else{
+      const cb=el("input",{type:"checkbox",checked:!!s.avg,onchange:()=>{s.avg=cb.checked;repaint()}}),lb=el("label");lb.append(cb," เส้นค่าเฉลี่ย");
+      const tn=el("input",{type:"number",value:s.target??"",placeholder:"ค่าเป้าหมาย",oninput:()=>{s.target=tn.value;repaint()}});
+      parts.push(lb,fld("เส้นเป้าหมาย",tn));
+    }
+  }
+  vb.replaceChildren(...parts);
+}
+$("vtabs").onclick=e=>{const b=e.target.closest("button");if(b){vtab=b.dataset.t;mountPane()}};
+{const b=el("button",{id:"ftog",title:"พับ/ขยายตัวกรอง",textContent:"«",onclick:()=>{const p=$("p-filters");p.classList.toggle("col");b.textContent=p.classList.contains("col")?"»":"«"}});$("p-filters").prepend(b)}
+const osDark=matchMedia("(prefers-color-scheme:dark)"),themeSet=()=>document.documentElement.dataset.theme||"auto";
+function chartTheme(){
+  if(!window.Chart)return;const dk=themeSet()==="auto"?osDark.matches:themeSet()==="dark";
+  Chart.defaults.font.family="'Segoe UI','Leelawadee UI','Noto Sans Thai',system-ui,sans-serif";
+  Chart.defaults.color=dk?"#c8c6c4":"#605e5c";Chart.defaults.borderColor=dk?"#3b3a39":"#e1dfdd";
+}
+function restyle(){chartTheme();if(raw.length&&!$("app").hidden&&!$("report").hidden)draw()}
+function setTheme(m){
+  if(m==="light"||m==="dark")document.documentElement.dataset.theme=m;else delete document.documentElement.dataset.theme;
+  try{m==="auto"?localStorage.removeItem("mini-bi-theme"):localStorage.setItem("mini-bi-theme",m)}catch{}
+  [...$("theme").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===themeSet()));restyle();
+}
+$("theme").onclick=e=>{const b=e.target.closest("button");if(b)setTheme(b.dataset.m)};
+osDark.addEventListener("change",()=>{if(themeSet()==="auto")restyle()});
+[...$("theme").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===themeSet()));chartTheme();

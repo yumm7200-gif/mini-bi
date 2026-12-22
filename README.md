@@ -26,7 +26,17 @@ mini-bi/
 │
 └── frontend/
     ├── index.html
-    └── fluent-buttons.css
+    ├── fluent-buttons.css
+    ├── css/
+    │   ├── base.css
+    │   ├── layout.css
+    │   └── theme.css
+    └── js/
+        ├── core.js
+        ├── model-dax.js
+        ├── canvas.js
+        ├── welcome.js
+        └── db.js
 ```
 
 ### File Responsibilities
@@ -34,14 +44,22 @@ mini-bi/
 | File | Description |
 |---|---|
 | api/ | Backend API |
-| server.js | Backend entry point |
-| package.json | Dependencies and scripts |
-| package-lock.json | Dependency version lock |
-| schema.sql | Database schema |
-| test.js | API tests |
+| api/server.js | Backend entry point |
+| api/package.json | Dependencies and scripts |
+| api/package-lock.json | Dependency version lock |
+| api/schema.sql | Database schema |
+| api/test.js | API tests |
 | frontend/ | Frontend interface |
-| index.html | Main website |
-| fluent-buttons.css | UI button styling |
+| frontend/index.html | Main HTML shell |
+| frontend/fluent-buttons.css | Fluent UI button styles (shared, no duplication) |
+| frontend/css/base.css | Base styles and generic layout |
+| frontend/css/layout.css | Power BI-style ribbon, panes, tabs, and canvas layout |
+| frontend/css/theme.css | App button overrides, dark theme tokens, and welcome screen |
+| frontend/js/core.js | Core state, IndexedDB, data import/export, filters, and charts |
+| frontend/js/model-dax.js | Data model, DAX parser/evaluator, TMDL, PDF export, and panes |
+| frontend/js/canvas.js | Interactive Canvas view and presentation mode |
+| frontend/js/welcome.js | Welcome screen drag-and-drop and recent file list |
+| frontend/js/db.js | Backend API loader (`#dbload`) |
 | .env.example | Environment configuration template |
 | .env | Actual environment configuration (not committed) |
 
@@ -90,6 +108,10 @@ DATABASE_URL_DEV=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
 DATABASE_URL_PROD=postgresql://USER:PASSWORD@HOST/DB?sslmode=require
 
 CORS_ORIGINS=http://localhost:5500
+
+PORT=3000
+
+# API_KEY=
 ```
 
 ### Environment Variables
@@ -99,7 +121,9 @@ CORS_ORIGINS=http://localhost:5500
 | APP_ENV | Select development or production environment |
 | DATABASE_URL_DEV | Development database connection |
 | DATABASE_URL_PROD | Production database connection |
-| CORS_ORIGINS | Allowed frontend origins |
+| CORS_ORIGINS | Allowed frontend origins (comma-separated) |
+| PORT | Backend HTTP server port (default: `3000`) |
+| API_KEY | Optional server-to-server key checked via `x-api-key` header (skipped on `/api/health`) |
 
 ### Neon Database Configuration
 
