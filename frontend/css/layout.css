@@ -149,3 +149,10 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 #star .mt{width:224px;border-top:4px solid #64748b}
 .mthead{display:flex;justify-content:space-between;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid #8883}
 .mthead span{font-size:.75rem;opacity:.7}
+
+#cvlayers{position:fixed;right:8px;top:calc(var(--rh) + 8px);bottom:36px;width:280px;z-index:40;overflow:auto;padding:10px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0002}
+#cvlayers[hidden],body:has(#canvasview[hidden]) #cvlayers{display:none}
+.lyhead,.lytools,.lyrow{display:flex;align-items:center;gap:6px}.lyhead{justify-content:space-between}.lytools{flex-wrap:wrap;margin:8px 0}
+.lyrow{padding:6px;margin-top:4px;border:1px solid var(--line);border-radius:8px}.lyrow.on{border-color:var(--accent)}.lyrow.child{margin-left:16px}
+.lyrow span,.lyrow input:not([type=checkbox]){flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
+.cvi.msel{outline:2px dashed var(--accent)}

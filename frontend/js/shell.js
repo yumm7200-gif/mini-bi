@@ -9,7 +9,7 @@ const toggle=(cls,key,label,hiddenText,shownText)=>{
 h1.prepend(toggle("hide-side","mini-bi-hide-side","ซ่อนหรือแสดงแถบด้านข้าง","☰","☰"));
 h1.append(toggle("hide-head","mini-bi-hide-head","ซ่อนหรือแสดงส่วนหัว","▾ แสดงส่วนหัว","▴ ซ่อนส่วนหัว"));
 
-const P={"วาง":"M9 4h6v3H9zM9 5H6v16h12V5h-3","คัดลอก":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนา":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนาหน้า":"M9 9h11v11H9zM5 15H4V4h11v1",
+const P={"วาง":"M9 4h6v3H9zM9 5H6v16h12V5h-3","คัดลอก":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนา":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนาวัตถุ":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนาหน้า":"M9 9h11v11H9zM5 15H4V4h11v1",
   "ลบ":"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13","ลบหน้า":"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13","ลบจากรายการ":"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13","หน้าใหม่":"M12 5v14M5 12h14",
   "ใช้ข้อมูลตัวอย่าง":"M5 6c0-4 14-4 14 0s-14 4-14 0v12c0 4 14 4 14 0V6M5 12c0 4 14 4 14 0","จากฐานข้อมูล":"M5 6c0-4 14-4 14 0s-14 4-14 0v12c0 4 14 4 14 0V6","รูปภาพ":"M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"};
 const decorate=()=>document.querySelectorAll("#ribbon button,#cvribbon .cvrow>button").forEach(b=>{
