@@ -63,7 +63,8 @@ async function load(rows,name){
   $("kpilist").replaceChildren(...n.filter(vis).map(c=>{const l=el("label"),b=el("input",{type:"checkbox",checked:kpi.includes(c)});
     b.onchange=()=>{kpi=b.checked?[...kpi,c]:kpi.filter(k=>k!==c);draw();queueSave()};l.append(b,c);return l}));
   $("app").hidden=false;buildFilters(old);draw();showSuggest();
-  const slug=location.hash.replace(/^#/,"").toLowerCase();
+  try{localStorage.setItem("mini-bi-last",name)}catch{}
+  const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
   if(window.openView)window.openView(["report","table","model","dax","tmdl","canvas"].includes(slug)?slug:"report",false);
   else [...$("tabs").children].find(x=>x.getAttribute("aria-pressed")==="true")?.click();
 }
@@ -263,10 +264,20 @@ $("recent").onchange=async()=>{const f=await get($("recent").value);if(f){$("she
 $("forget").onclick=async()=>{
   const name=$("recent").value;if(!name||!confirm(`ลบ "${name}" และการตั้งค่าที่บันทึกไว้?`))return;
   clearTimeout(timer);await store("readwrite",o=>o.delete(name));window.cdel?.(name);
-  if(name===current){current="";raw=[];$("app").hidden=true;window.setRoute?.("welcome","หน้าแรก",false)}
+  if(name===current){current="";raw=[];$("app").hidden=true;try{localStorage.removeItem("mini-bi-last")}catch{};window.setRoute?.("welcome","หน้าแรก",false)}
   $("saved").textContent="";listRecent();
 };
 listRecent();
+addEventListener("DOMContentLoaded",async()=>{
+  try{
+    const slug=window.getRoute?window.getRoute():"";
+    if(slug==="welcome")return;
+    const last=localStorage.getItem("mini-bi-last");
+    const f=last&&!current?await get(last):null;
+    if(f?.rows?.length)await load(f.rows,f.name);
+    else if(!current&&!slug)window.setRoute?.("welcome","หน้าแรก",false);
+  }catch{}
+});
 $("export").onclick=()=>{
   const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t)&&isNaN(num(t)))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
   const csv=[cols,...data().map(r=>cols.map(c=>r[c]))].map(r=>r.map(cell).join(",")).join("\r\n");
