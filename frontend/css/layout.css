@@ -85,3 +85,19 @@ button:hover{background:var(--rail)}
 
 #cvprops{position:sticky;top:0;z-index:20;background:var(--card);flex-wrap:wrap}#cvprops input[type=number]{width:64px}#cvprops button[aria-pressed=true]{background:var(--accent);color:var(--card)}
 .cvi.chart td,.cvi.chart th{border-bottom:1px solid #e1dfdd;padding:3px 6px;text-align:left}.cvi.chart td+td,.cvi.chart th+th{text-align:right}.cvp .cvi.chart td{pointer-events:auto}
+
+#cvribbon{position:sticky;top:0;z-index:30;background:var(--card);box-shadow:0 1px 4px #0002;margin-bottom:8px}
+.cvtabs{display:flex;gap:2px;padding:0 6px;border-bottom:1px solid #8884}
+#cvribbon .cvtabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;box-shadow:none;padding:6px 14px;color:inherit}
+#cvribbon .cvtabs button[aria-pressed=true]{border-bottom-color:var(--accent);font-weight:700}
+.cvpanel{display:flex;flex-wrap:wrap;padding:6px 4px 2px}.cvpanel[hidden]{display:none}
+.cvgrp{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:2px;padding:0 10px;border-right:1px solid #8884}
+.cvgrp small{color:var(--mute);font-size:11px}.cvrow{display:flex;gap:4px;align-items:center;min-height:34px}
+.cvdd{position:relative}.cvdd summary{cursor:pointer;list-style:none;padding:6px 10px;border:1px solid #8886;border-radius:4px;white-space:nowrap}
+.cvlist{position:absolute;left:0;top:100%;z-index:40;display:flex;flex-direction:column;min-width:170px;padding:4px;background:var(--card);border:1px solid #8886;border-radius:4px;box-shadow:0 6px 18px #0004}
+.cvgrid .cvlist{display:grid;grid-template-columns:repeat(3,max-content)}
+.cvdd:not([open]) .cvlist{display:none}
+#cvmenu{position:fixed;z-index:400;display:flex;flex-direction:column;min-width:190px;padding:4px;background:var(--card);border:1px solid #8886;border-radius:6px;box-shadow:0 8px 24px #0004}
+#cvribbon .cvlist button,#cvmenu button{text-align:left;justify-content:flex-start;border:0;box-shadow:none}
+#cvmenu hr{width:100%;border:0;border-top:1px solid #8884;margin:3px 0}
+#cvribbon #cvprops{position:static;margin:0;padding:6px 10px;border-top:1px solid #8884}
