@@ -24,7 +24,7 @@
 <button id="wdemo" class="btn-subtle">ใช้ข้อมูลตัวอย่าง</button></div></section>
 <div id="app" hidden>
 <nav class="bar" id="tabs"></nav><div id="dataview" hidden></div><div id="modelview" hidden></div><div id="daxview" hidden><div id="query"></div><div id="measures"></div></div><div id="tmdlview" hidden></div><div id="canvasview" hidden></div><div id="report">
-<div id="tools"><button id="present" class="btn-primary">โหมดพรีเซนต์</button> <button id="exit" class="btn-secondary">ออกจากโหมดพรีเซนต์ (Esc)</button> <button id="reset" class="btn-secondary">จัดวางใหม่</button> <button id="uncross" class="btn-subtle" hidden>ล้างตัวกรองจากการคลิก</button> <button id="lock" class="btn-secondary" aria-pressed="false">ล็อกตำแหน่ง</button> <button id="snap" class="btn-secondary" aria-pressed="false">จัดชิดตาราง</button> <button id="pdf" class="btn-secondary">ส่งออก PDF ▾</button><span id="pdfmenu" hidden><button id="pdfall" class="btn-subtle">กราฟทั้งหมด (หน้าละกราฟ)</button><button id="pdfcrop" class="btn-subtle">ครอปพื้นที่เป็นรูป</button></span></div>
+<div id="tools"><button id="exit" class="btn-secondary">ออกจากโหมดพรีเซนต์ (Esc)</button> <button id="reset" class="btn-secondary">จัดวางใหม่</button> <button id="uncross" class="btn-subtle" hidden>ล้างตัวกรองจากการคลิก</button> <button id="lock" class="btn-secondary" aria-pressed="false">ล็อกตำแหน่ง</button> <button id="snap" class="btn-secondary" aria-pressed="false">จัดชิดตาราง</button> <span id="pdfwrap"><button id="pdf" class="btn-secondary" aria-haspopup="true">ส่งออก PDF ▾</button><span id="pdfmenu" hidden><button id="pdfpage" class="btn-subtle">ส่งออก PDF</button><button id="pdfall" class="btn-subtle">ส่งออกกราฟทั้งหมด</button><button id="pdfcrop" class="btn-subtle">ครอปพื้นที่รูป</button></span></span></div>
 <div id="rbody"><main id="canvas"><div id="kpi"></div><div id="grid"></div><div class="bar"><button id="add" class="btn-primary">+ เพิ่มกราฟ</button></div><details class="card"><summary>ตารางข้อมูล (100 แถวแรก)</summary><div class="scroll"><table id="table"></table></div></details></main><aside id="panes"><section class="pane" id="p-filters" data-t="Filters"><div class="card" style="margin-bottom:12px">
 <div class="head"><strong>ตัวกรอง</strong><button id="clear" class="btn-subtle">ล้างตัวกรอง</button></div>
 <div class="bar"><input type="search" id="search" placeholder="ค้นหาทุกคอลัมน์" aria-label="ค้นหาทุกคอลัมน์"><span id="found"></span></div>
@@ -40,5 +40,6 @@
 <script src="js/canvas.js"></script>
 <script src="js/welcome.js"></script>
 <script src="js/db.js"></script>
+<script src="js/report-tables.js"></script>
 <script src="js/shell.js"></script>
 </body></html>

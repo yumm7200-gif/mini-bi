@@ -283,7 +283,6 @@ $("export").onclick=()=>{
   const csv=[cols,...data().map(r=>cols.map(c=>r[c]))].map(r=>r.map(cell).join(",")).join("\r\n");
   const a=el("a",{href:URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"})),download:"filtered.csv"});a.click();URL.revokeObjectURL(a.href);
 };
-$("present").onclick=()=>setPresent(true);
 $("exit").onclick=()=>setPresent(false);
 $("reset").onclick=()=>{specs.forEach(p=>delete p.pos);draw();queueSave()};
 addEventListener("keydown",e=>{if(e.key==="Escape"&&presenting())setPresent(false)});

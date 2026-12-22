@@ -177,7 +177,7 @@ async function addTables(file){
   refresh();showModel();
 }
 function box(title,fields,prefix,key){
-  const c=el("div",{className:"card"});c.dataset.t=key;c.append(el("strong",{textContent:title}));
+  const c=el("div",{className:"card mt"});c.dataset.t=key;const hd=el("div",{className:"mthead"});hd.append(el("strong",{textContent:title}),el("span",{textContent:fields.length+" ฟิลด์"}));c.append(hd);
   for(const f of fields){const full=prefix+f,l=el("label"),b=el("input",{type:"checkbox",checked:vis(full)});
     b.onchange=()=>{model.h=b.checked?model.h.filter(h=>h!==full):[...model.h,full];refresh()};l.append(b," "+f);c.append(l)}
   return c;
@@ -187,15 +187,15 @@ function showModel(){
   const sel=(label,list)=>{const q=el("select",{ariaLabel:label});q.append(el("option",{value:"",textContent:label}),...list.map(v=>el("option",{value:v,textContent:v})));return q};
   const from=sel("คอลัมน์ในตารางหลัก",cols.filter(c=>!model.d.includes(c))),tb=sel("ตารางมิติ",Object.keys(model.t)),to=sel("คอลัมน์คีย์",[]),msg=el("span",{role:"status"});
   tb.onchange=()=>to.replaceChildren(...Object.keys(model.t[tb.value]?.[0]||{}).map(v=>el("option",{value:v,textContent:v})));
-  const bar=el("div",{className:"bar"});bar.append("เพิ่มตาราง",file);
-  const make=el("div",{className:"bar"});make.append("ความสัมพันธ์ (หลายต่อหนึ่ง)",from,tb,to,btn("สร้าง",()=>{if(!from.value||!tb.value)return msg.textContent="เลือกให้ครบ";const e=relate(from.value,tb.value,to.value);if(e)return msg.textContent=e;refresh();showModel()}),msg);
+  const bar=el("div",{className:"bar"});bar.append(el("h3",{textContent:"เพิ่มตาราง"}),file,el("span",{className:"hint",textContent:"ⓘ เอาเครื่องหมายถูกออกเพื่อซ่อนฟิลด์จากหน้ารายงาน"}));
+  const make=el("div",{className:"bar"});make.append(el("h3",{textContent:"ความสัมพันธ์ (หลายต่อหนึ่ง)"}),from,tb,to,btn("สร้าง",()=>{if(!from.value||!tb.value)return msg.textContent="เลือกให้ครบ";const e=relate(from.value,tb.value,to.value);if(e)return msg.textContent=e;refresh();showModel()}),msg);
   const rels=el("div");rels.append(...model.r.map(x=>{const d=el("div",{className:"bar"});d.append(`ข้อมูล[${x.from}] * → 1 ${x.table}[${x.to}]`,btn("ลบ",()=>{model.r=model.r.filter(y=>y!==x);refresh();showModel()}));return d}));
   const star=el("div",{id:"star"}),L=el("div"),M=el("div"),R=el("div");
   M.append(box("ข้อมูล (Fact)",cols.filter(c=>!model.d.includes(c)||c in model.c),"",""));
   Object.keys(model.t).forEach((t,i)=>{const b=box(t,Object.keys(model.t[t][0]).filter(c=>!model.r.some(x=>x.table===t&&x.to===c)),t+".",t);
     b.append(btn("ลบตาราง",()=>{delete model.t[t];refresh();showModel()}));(i%2?L:R).append(b)});
-  star.append(L,M,R);
-  $("modelview").replaceChildren(bar,make,rels,el("p",{textContent:"เอาเครื่องหมายถูกออกเพื่อซ่อนฟิลด์จากหน้ารายงาน"}),star);
+  star.append(...[L,M,R].filter(d=>d.childElementCount));
+  const sheet=el("div",{className:"msheet"});sheet.append(bar,make,rels,el("p",{className:"banner",textContent:"ⓘ เอาเครื่องหมายถูกออกเพื่อซ่อนฟิลด์จากหน้ารายงาน"}),star);$("modelview").replaceChildren(sheet);
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),o=star.getBoundingClientRect(),f=M.getBoundingClientRect();
   const add=(tag,a,text)=>{const n=document.createElementNS(ns,tag);for(const k in a)n.setAttribute(k,a[k]);if(text)n.textContent=text;svg.append(n)};
   for(const x of model.r){const d=[...star.querySelectorAll(".card")].find(c=>c.dataset.t===x.table).getBoundingClientRect(),right=d.left>f.left;
@@ -328,6 +328,8 @@ async function cropPdf(){
     done();try{await toPdf([c],pdfName("crop"))}catch(err){alert(err.message)}};
 }
 $("pdf").onclick=()=>{$("pdfmenu").hidden=!$("pdfmenu").hidden};
+$("pdfpage").onclick=async()=>{$("pdfmenu").hidden=true;try{await lib(H2C,()=>window.html2canvas);await toPdf([await html2canvas($("canvas"),{scale:2,backgroundColor:getComputedStyle(document.body).backgroundColor})],pdfName("report"))}catch(e){alert(e.message)}};
+addEventListener("click",e=>{if(!$("pdfwrap").contains(e.target))$("pdfmenu").hidden=true});
 $("pdfall").onclick=async()=>{$("pdfmenu").hidden=true;if(!charts.length)return;try{await toPdf(chartPages(),pdfName("charts"))}catch(e){alert(e.message)}};
 $("pdfcrop").onclick=async()=>{$("pdfmenu").hidden=true;try{await cropPdf()}catch(e){alert(e.message)}};
 $("lock").onclick=e=>{locked=!locked;$("grid").classList.toggle("locked",locked);e.currentTarget.setAttribute("aria-pressed",locked);e.currentTarget.textContent=locked?"ปลดล็อกตำแหน่ง":"ล็อกตำแหน่ง"};
@@ -391,3 +393,5 @@ function setTheme(m){
 $("theme").onclick=e=>{const b=e.target.closest("button");if(b)setTheme(b.dataset.m)};
 osDark.addEventListener("change",()=>{if(themeSet()==="auto")restyle()});
 [...$("theme").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===themeSet()));chartTheme();
+
+{const p=$("p-viz"),b=el("button",{id:"vtog",title:"พับ/ขยายเครื่องมือวิชวล",textContent:"»",onclick:()=>{const on=p.classList.toggle("col");b.textContent=on?"«":"»";b.setAttribute("aria-expanded",String(!on));dispatchEvent(new Event("resize"))}});p.prepend(b)}
