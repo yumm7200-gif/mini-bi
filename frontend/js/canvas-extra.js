@@ -10,7 +10,7 @@ async function cvSources(){
   files=[{name:current,rows:raw,model},...files.filter(f=>f.name!==current)];
   const out=[];
   for(const f of files){
-    if(f.rows?.length)out.push({file:f.name,table:"",label:f.name,rows:f.rows});
+    if(f.rows?.length)out.push({file:f.name,table:"",label:f.name,rows:f.rows,meta:f.model||{}});
     for(const [t,rows] of Object.entries(f.model?.t||{}))if(rows.length)out.push({file:f.name,table:t,label:`${f.name} › ${t}`,rows});
   }
   return out;
@@ -20,11 +20,11 @@ function cvAggregate(rows,s){
   const calcOne=list=>{
     if(s.agg==="count")return list.length;
     if(s.agg==="countd")return new Set(list.map(r=>r[s.y]).filter(v=>v!=="")).size;
-    const v=list.map(r=>num(r[s.y])).filter(x=>!isNaN(x));
+    const v=list.map(r=>num(r[s.y])).filter(Number.isFinite);
     if(!v.length)return null;
     if(s.agg==="min")return v.reduce((a,b)=>Math.min(a,b));
     if(s.agg==="max")return v.reduce((a,b)=>Math.max(a,b));
-    const sum=v.reduce((a,b)=>a+b,0);return s.agg==="avg"?sum/v.length:sum;
+    const sum=sumFinite(v),result=s.agg==="avg"?sum/v.length:sum;return Number.isFinite(result)?result:null;
   };
   if(s.type==="card")return {total:calcOne(rows)};
   const m=new Map();
@@ -41,7 +41,7 @@ async function cvDraw(it,host){
   if(!host.isConnected)return null;
   host.replaceChildren();
   if(!src){host.textContent="ไม่พบตารางต้นทาง (ไฟล์อาจถูกลบจากรายการ)";return null}
-  const names=Object.keys(src.rows[0]);
+  const names=schemaColumns(src.rows);
   if(s.type==="rawtable"){
     const size=s.rows||25,last=Math.max(0,Math.ceil(src.rows.length/size)-1),from=Math.min(s.page||0,last)*size,
       t=el("table"),w=el("div"),row=(a,tag)=>{const tr=el("tr");a.forEach(v=>tr.append(el(tag,{textContent:v})));return tr};
@@ -50,7 +50,7 @@ async function cvDraw(it,host){
     w.style.cssText="position:absolute;inset:0;overflow:auto";w.append(t);host.append(w);return null;
   }
   if((s.type!=="card"&&!names.includes(s.x))||(s.agg!=="count"&&!names.includes(s.y))){host.textContent="เลือกคอลัมน์ใหม่ที่แถบด้านบน";return null}
-  const r=cvAggregate(src.rows,s),fmt=v=>v==null?"–":v.toLocaleString("th-TH",{maximumFractionDigits:2}),
+  const r=cvAggregate(src.rows,s),ratio=isRatioMetric(s,src.rows,src.meta||{}),fmt=v=>ratio?ratioFormat(v):valueFormat(v),
     color=s.hex||"#118DFF",font=cvFont(it.ff);
   if(s.type==="card"){
     const d=el("div",{textContent:fmt(r.total)});
@@ -70,5 +70,5 @@ async function cvDraw(it,host){
     bg=pie?r.points.map((_,i)=>PAL[i%PAL.length]):["area","radar"].includes(s.type)?color+"55":color;
   return new Chart(c,{type:s.type==="hbar"?"bar":s.type==="area"?"line":s.type,
     data:{labels:r.points.map(p=>p[0]||"(ว่าง)"),datasets:[{label:label+(r.more?` (แสดง ${r.points.length} อันดับแรก)`:""),data:r.points.map(p=>p[1]),backgroundColor:bg,borderColor:pie?"#fff":color,fill:s.type==="area",tension:.3}]},
-    options:{maintainAspectRatio:false,color:"#444",indexAxis:s.type==="hbar"?"y":"x",font:font?{family:font}:{},plugins:{legend:{display:pie||!!r.more}}}});
+    options:{maintainAspectRatio:false,color:"#444",indexAxis:s.type==="hbar"?"y":"x",font:font?{family:font}:{},scales:ratio&&!["pie","doughnut"].includes(s.type)?{[s.type==="hbar"?"x":["radar","polarArea"].includes(s.type)?"r":"y"]:{ticks:{callback:v=>ratioFormat(Number(v))}}}:{},plugins:{legend:{display:pie||!!r.more},tooltip:ratio?{callbacks:{label:ctx=>fmt(ctx.raw)}}:{}}}});
 }
