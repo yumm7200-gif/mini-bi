@@ -149,7 +149,7 @@ function renameCol(o){
     if(Object.hasOwn(model.c,o)){model.c[n]=model.c[o];delete model.c[o]}
     if(model.types&&Object.hasOwn(model.types,o)){model.types[n]=model.types[o];delete model.types[o]}
     for(const s of specs)for(const k of ["x","y","series"])if(s[k]===o)s[k]=n;
-    kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}if(cross.has(o)){const values=cross.get(o);cross.delete(o);cross.set(n,values)}
+    kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}for(const s of specs)if(s.pointFilter?.x===o)s.pointFilter.x=n;
     refresh();return ()=>showData().then(()=>tvToast("เปลี่ยนชื่อคอลัมน์แล้ว"));
   }});
 }
@@ -157,7 +157,7 @@ function tvDelete(c){
   if(cols.length<2){tvToast("ต้องเหลืออย่างน้อยหนึ่งคอลัมน์");return}
   tvDialog({title:"ยืนยันการลบคอลัมน์",message:`ลบ “${c}” ออกจากตารางนี้หรือไม่? กราฟและสูตรที่อ้างอิงคอลัมน์นี้อาจต้องปรับใหม่`,action:"ลบคอลัมน์",danger:true,onConfirm:()=>{
     if(cols.length<2)throw Error("ต้องเหลืออย่างน้อยหนึ่งคอลัมน์");
-    delete model.c[c];if(model.types)delete model.types[c];model.h=model.h.filter(n=>n!==c);raw.forEach(r=>delete r[c]);delete filters[c];cross.delete(c);refresh();return ()=>showData().then(()=>tvToast("ลบคอลัมน์แล้ว"));
+    delete model.c[c];if(model.types)delete model.types[c];model.h=model.h.filter(n=>n!==c);raw.forEach(r=>delete r[c]);delete filters[c];refresh();return ()=>showData().then(()=>tvToast("ลบคอลัมน์แล้ว"));
   }});
 }
 async function showData(){
@@ -421,13 +421,13 @@ const pick=id=>{if(chartViews.has(id)&&chartConfigs.has(id)&&selectedChartId!==i
 const visualHeading=(s,c)=>(s.title||c._name.placeholder||s.y||"กราฟ");
 function updateVisualHeading(s,c){const heading=$("vbody").querySelector(".visual-target-title");if(heading)heading.textContent=visualHeading(s,c)}
 function mountPane(){
-  if(!chartViews.size){renderChartSummary(null);$("vbody").replaceChildren();return}
+  if(!chartViews.size){renderChartSummary(null);$("vbody").replaceChildren();syncChartFilterButton();return}
   if(!chartViews.has(selectedChartId))selectedChartId=specs.find(s=>chartViews.has(s.chartId))?.chartId??null;
   for(const [id,v] of chartViews)v.card.classList.toggle("sel",id===selectedChartId);
   const view=chartViews.get(selectedChartId);if(!view)return;
   const c=view.card,s=chartConfigs.get(selectedChartId),set=c._set,ts=set.querySelector("[data-k=type] select"),parts=[],vb=$("vbody");
   const active=()=>isActiveChart(c,s),target=el("div",{className:"visual-target"});target.append(el("span",{textContent:"กำลังแก้ไขกราฟ"}),el("strong",{className:"visual-target-title",textContent:visualHeading(s,c)}));parts.push(target);
-  renderChartSummary(c._summary?.());
+  renderChartSummary(c._summary?.());syncChartFilterButton();
   vb.dataset.tab=vtab;[...$("vtabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===vtab));
   const fld=(txt,node)=>{const l=el("label",{textContent:txt});l.append(node);return l};
   const repaint=()=>{if(active())ts.dispatchEvent(new Event("change"))};
