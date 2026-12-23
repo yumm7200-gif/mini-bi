@@ -28,7 +28,7 @@ filters.Date={set:new Set(),min:"2026-01-02",max:"2026-01-04"};check(data().leng
 raw.push({...raw[0]});elements.dedupe.checked=true;check(data().length,6);elements.dedupe.checked=false;check(data().length,7);raw.pop();
 const g=group(data(),{...spec,series:"Region",type:"stackcol",sort:"valueAsc"});check(g[0],["B","A","C"]);check(g[1].map(x=>x.data),[[10,1200.5,null],[0,-200.5,null]]);
 const empty=group([],{...spec,series:"Region",type:"stackcol"});check(empty[0],[]);check(empty[1].length,1);
-const percent=[{data:[20,0,-10,null]},{data:[30,0,30,null]}];norm100({type:"stackcol100"},[1,2,3,4],percent);check(percent.map(s=>s.data),[[40,0,-25,null],[60,0,75,null]]);
+const percent=[{data:[20,0,-10,null]},{data:[30,0,30,null]}];norm100({type:"stackcol100"},[1,2,3,4],percent);check(percent.map(s=>s.data),[[40,null,-25,null],[60,null,75,null]]);
 const many=Array.from({length:15},(_,i)=>({Cat:"A",Amt:i+1,Region:"S"+i}));raw=many;cols=Object.keys(raw[0]);const mg=group(data(),{...spec,series:"Region",type:"stackcol"});check(mg[1].length,12);check(sumFinite(mg[1].map(s=>s.data[0])),120);
 raw=[{Cat:"A",Amt:1,Date:"01/01/2569"},{Cat:"A",Amt:2,Date:"2026-01-01"},{Cat:"A",Amt:3,Date:"2026-01-02"}];cols=Object.keys(raw[0]);check(group(data(),{...spec,x:"Date",bucket:"day"})[1][0].data,[3,3]);check(group(data(),{...spec,x:"Date",bucket:"month"})[1][0].data,[6]);
 model.m.Total="SUM([Amt])";model.m.Average="AVERAGE([Amt])";model.m.Ratio="DIVIDE([Total], CALCULATE([Total], ALL([Date])))";
@@ -36,5 +36,31 @@ check(evalM("Total",flt(),data()),6);check(evalM("Average",flt(),data()),2);chec
 model.m.N="COUNT([Amt])";check(evalM("N",[],[]),0);
 raw=[{Amt:1,Cat:"X"},{Amt:2,Cat:"X"},{Amt:3,Cat:"Y"}];cols=Object.keys(raw[0]);filters.Cat={set:new Set(["X"]),min:"",max:""};model.m.Pct="DIVIDE([Total], CALCULATE([Total], ALL([Cat])))";check(evalM("Pct",flt(),data()),0.5);filters={};
 for(let n=1;n<=50;n++){raw=Array.from({length:n},(_,i)=>({Cat:"C"+(i%5),Amt:(i*37%101)-50}));cols=["Cat","Amt"];const result=group(data(),{...spec,sort:"valueAsc"});let expected={};for(const r of raw)expected[r.Cat]=(expected[r.Cat]||0)+r.Amt;const sorted=Object.entries(expected).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0]));check(result[0],sorted.map(x=>x[0]));check(result[1][0].data,sorted.map(x=>x[1]));}
+
+const approx=(a,b)=>{assert(Math.abs(a-b)<1e-9, a+" != "+b);tests++};
+raw=[{Cat:"A",Amt:100,Region:"X"},{Cat:"B",Amt:200,Region:"X"},{Cat:"C",Amt:700,Region:"Y"},{Cat:"D",Amt:null,Region:"Y"}];cols=Object.keys(raw[0]);filters={};cross.clear();
+const view=(mode,opts={})=>displayData(data(),{...spec,displayMode:mode,...opts});
+check(view("actual").sets[0].data,[100,200,700,null]);
+check(view("total").sets[0].data,[10,20,70,null]);check(view("total").actual[0].data,[100,200,700,null]);
+check(view("max").sets[0].data.map(v=>v===null?null:Math.round(v*100)/100),[14.29,28.57,100,null]);
+check(view("total",{sort:"value"}).labels,["C","B","A","D"]);check(view("total",{sort:"valueAsc"}).labels,["A","B","C","D"]);
+filters.Region={set:new Set(["X"]),min:"",max:""};const filtered=view("total");approx(filtered.sets[0].data[0],100/3);approx(filtered.sets[0].data[1],200/3);check(filtered.labels,["A","B"]);check(view("max").sets[0].data,[50,100]);filters={};
+check(canStack100({...spec,series:"Region"}),true);check(canStack100({...spec,series:"Cat"}),false);check(canStack100(spec),false);
+check(validChartType({...spec,type:"stackcol100"}),"bar");check(validChartType({...spec,type:"stackbar100"}),"hbar");check(validChartType({...spec,type:"stackcol100",series:"Region"}),"stackcol100");
+check(displayMode({...spec,type:"stackcol100",displayMode:"total"}),"stack100");check(targetKey({...spec,displayMode:"max"}),"targetMax");check(targetKey(spec),"target");
+raw=[{Cat:"A",Amt:10,Region:"X"},{Cat:"A",Amt:30,Region:"Y"},{Cat:"B",Amt:20,Region:"X"},{Cat:"B",Amt:40,Region:"Y"}];cols=Object.keys(raw[0]);
+check(view("total",{series:"Region",type:"stackcol"}).sets.map(g=>g.data),[[10,20],[30,40]]);
+check(view("max",{series:"Region",type:"stackcol"}).sets.map(g=>g.data),[[25,50],[75,100]]);
+const stacked=view("actual",{series:"Region",type:"stackcol100"});check(stacked.mode,"stack100");approx(stacked.sets[0].data[0],25);approx(stacked.sets[1].data[0],75);approx(stacked.sets[0].data[1]+stacked.sets[1].data[1],100);
+filters.Region={set:new Set(["X"]),min:"",max:""};const one=view("actual",{series:"Region",type:"stackcol100"});check(one.sets[0].data,[100,100]);check(one.warning.includes("เพียงกลุ่มเดียว"),true);check(canStack100({...spec,series:"Region"}),true);filters={};
+check(view("total",{agg:"min"}).sets[0].data.map(Math.round),[33,67]);check(view("total",{agg:"avg"}).sets[0].data,[40,60]);check(view("total",{agg:"count"}).sets[0].data,[50,50]);
+raw=[{Cat:"A",Amt:10},{Cat:"B",Amt:-10},{Cat:"C",Amt:null}];cols=["Cat","Amt"];const zero=view("total");check(zero.sets[0].data,[null,null,null]);check(zero.warning.includes("ศูนย์"),true);
+raw=[{Cat:"A",Amt:-10},{Cat:"B",Amt:-20}];const negative=view("total",{sort:"valueAsc"});check(negative.labels,["A","B"]);approx(negative.sets[0].data[0],100/3);check(view("max").sets[0].data,[null,null]);check(view("max").warning.includes("มากกว่าศูนย์"),true);
+raw=[{Cat:"A",Amt:0},{Cat:"B",Amt:null}];check(view("max").sets[0].data,[null,null]);check(view("total").sets[0].data,[null,null]);
+raw=[];check(view("total").sets[0].data,[]);check(view("total").warning.length>0,true);
+check(chartScales({type:"hbar"},"total").x.ticks.callback(25),"25%");check(chartScales({type:"bar"},"max").y.ticks.callback(100),"100%");check(chartScales({type:"radar"},"total").r.ticks.callback(50),"50%");check(chartScales({type:"pie"},"total"),{});
+const tooltip=percentTooltip("total",[{data:[200]}]);check(tooltip.callbacks.label({datasetIndex:0,dataIndex:0,dataset:{label:"ยอด"},raw:20}),"ยอด: 20% (ค่าจริง 200)");
+check(percentTooltip("actual",[]),{});
+
 console.log("PASS",tests,"assertions");
 `].join('\n'),ctx);

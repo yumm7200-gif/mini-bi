@@ -15,14 +15,17 @@ function mkChart(c,s,host){
   c.dataset.agg=s.agg;
   if(!cols.includes(s.x)||(!cols.includes(s.y)&&!model.m[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
   try{
-    const [labels,sets]=group(data(),s),negative=sets.some(g=>g.data.some(v=>typeof v==="number"&&v<0));norm100(s,labels,sets);
+    s={...s,type:validChartType(s)};
+    const {labels,sets,actual,mode,warning}=displayData(data(),s),negative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0));
+    c.dataset.displayMode=mode;
+    if(warning&&sets.every(g=>g.data.every(v=>v===null))){host.textContent=warning;return null}
     const pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"],
       type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
     if(pie&&negative){host.textContent="กราฟวงกลมไม่รองรับค่าติดลบ กรุณาใช้กราฟแท่ง";return null}
     return new Chart(c,{type,data:{labels,datasets:sets.map((g,k)=>{const col=g.name===null?color:PAL[k%12];
         return {label:g.name===null?(s.title||autoName(s)):g.name||"(ว่าง)",data:pie&&negative?g.data.map(()=>null):g.data,...(pie?{backgroundColor:labels.map((_,i)=>PAL[i%12]),borderColor:"#fff"}:{backgroundColor:soft?col+"55":col,borderColor:col,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
       options:{maintainAspectRatio:false,color:"#444",borderColor:"#e1dfdd",onClick:(e,hit)=>{if(P&&hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>{crossFilter(s,v);render()})}},
-        indexAxis:HB.includes(s.type)?"y":"x",scales:ST.includes(s.type)?{x:{stacked:true},y:{stacked:true}}:{},plugins:{legend:{display:pie||sets[0].name!==null}}}});
+        indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),plugins:{legend:{display:pie||sets[0].name!==null},tooltip:percentTooltip(mode,actual)}}});
   }catch(e){host.textContent="วาดกราฟไม่ได้: "+e.message;return null}
 }
 /* กราฟบนกระดาษ: พื้นหลัง ไฮไลท์แท่ง และรายละเอียดเมื่อชี้ */
@@ -32,8 +35,8 @@ Chart.register({id:"cvHover",
     const fmt=v=>v.toLocaleString("th-TH",{maximumFractionDigits:2}),t=ch.options.plugins.tooltip;
     t.callbacks.afterBody=items=>{const i=items[0];if(!i)return[];
       const all=i.dataset.data.filter(Number.isFinite),v=i.raw;if(!all.length||!Number.isFinite(v))return[];
-      const sum=sumFinite(all),diff=v-sum/all.length,out=["อันดับ "+(all.filter(x=>x>v).length+1)+" จาก "+all.length,(diff<0?"ต่ำกว่า":"สูงกว่า")+"ค่าเฉลี่ย "+fmt(Math.abs(diff))];
-      if(["sum","count"].includes(ch.canvas.dataset.agg)&&sum>0&&all.every(x=>x>=0))out.push("สัดส่วน "+fmt(v*100/sum)+"% ของทั้งหมด");
+      const sum=sumFinite(all),diff=v-sum/all.length,pct=ch.canvas.dataset.displayMode&&ch.canvas.dataset.displayMode!=="actual",out=["อันดับ "+(all.filter(x=>x>v).length+1)+" จาก "+all.length,(diff<0?"ต่ำกว่า":"สูงกว่า")+"ค่าเฉลี่ย "+fmt(Math.abs(diff))+(pct?" จุดเปอร์เซ็นต์":"")];
+      if((!ch.canvas.dataset.displayMode||ch.canvas.dataset.displayMode==="actual")&&["sum","count"].includes(ch.canvas.dataset.agg)&&sum>0&&all.every(x=>x>=0))out.push("สัดส่วน "+fmt(v*100/sum)+"% ของทั้งหมด");
       return out}},
   beforeDraw(ch){if(!ch.canvas.closest("#cvstage"))return;const x=ch.ctx;x.save();x.globalCompositeOperation="destination-over";x.fillStyle="#f3f8fa";x.fillRect(0,0,ch.width,ch.height);x.restore()}
 });
@@ -143,7 +146,10 @@ function sync(){
         const names=Object.keys(src.rows[0]).map(c=>[c,c]),add=(t,n)=>{const l=el("label",{textContent:t+" "});l.append(n);box.append(l)};
         add("ตาราง",choose(all.map((x,i)=>[i,x.label]),all.indexOf(src),v=>{const x=all[v];it.spec={...s,...cvDefaults(x.rows),type:s.type,src:{file:x.file,table:x.table}};upd(it);save();sync()}));
         add("แกน X",choose(names,s.x,v=>re("x",v)));add("ค่า",choose(names,s.y,v=>re("y",v)));add("คำนวณ",choose(CV_AGG,s.agg,v=>re("agg",v)))})}
-    else L("ชนิด",choose(TYPES.map(([v,n])=>[v,n]),s.type,v=>re("type",v)))}
+    else{
+      L("ชนิด",choose(TYPES.filter(([v])=>!isStack100({type:v})||canStack100(s)).map(([v,n])=>[v,n]),validChartType(s),v=>re("type",v)));
+      if(!isStack100({...s,type:validChartType(s)}))L("แสดงค่าเป็น",choose(displayModes,displayMode({...s,type:validChartType(s)}),v=>re("displayMode",v)));
+    }}
   if(["rect","ellipse","line","arrow"].includes(it.t)){
     if(it.t==="rect"||it.t==="ellipse"){L("พื้น",inp("fill","color"));const nf=el("input",{type:"checkbox",checked:!!it.nofill});nf.onchange=()=>set("nofill",nf.checked);L("ไม่เติมสี",nf)}
     L("ขอบ",inp("stroke","color"));L("หนา",inp("sw","number",{min:0,max:40}));

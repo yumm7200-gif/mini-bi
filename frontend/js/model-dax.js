@@ -408,13 +408,13 @@ const TYPES=[["bar","คอลัมน์แบบกลุ่ม","M5 20V12M12
  ["line","เส้น","M3 17l5-6 4 3 8-9"],["area","พื้นที่","M3 19v-4l5-4 4 3 8-8v13z"],["pie","วงกลม","M12 3v9h9A9 9 0 1 1 12 3z"],
  ["doughnut","โดนัท","M12 3a9 9 0 1 0 9 9h-5a4 4 0 1 1-4-4z"],["radar","เรดาร์","M12 3l8 6-3 10H7L4 9z"],["polarArea","โพลาร์","M12 12V3M12 12l8 5M12 12l-8 5"]];
 function norm100(s,labels,sets){if(!/100$/.test(s.type))return;
-  labels.forEach((_,j)=>{const tot=sets.reduce((a,g)=>a+(Number.isFinite(g.data[j])?Math.abs(g.data[j]):0),0);
-    sets.forEach(g=>{const v=g.data[j];g.data[j]=Number.isFinite(v)?(tot?v/tot*100:0):null})})}
+  labels.forEach((_,j)=>{const tot=sumFinite(sets.map(g=>g.data[j]).filter(Number.isFinite).map(Math.abs));
+    sets.forEach(g=>{const v=g.data[j];g.data[j]=Number.isFinite(v)&&Number.isFinite(tot)&&tot>0?v/tot*100:null})})}
 function refLines(s,sets,labels){
   if(!REFT.includes(s.type))return [];const out=[];
   const ref=(label,v,c)=>out.push({type:"line",label,data:labels.map(()=>v),borderColor:c,borderDash:[6,4],borderWidth:2,pointRadius:0,fill:false,order:-1});
   if(s.avg){const v=sets[0].data.filter(x=>typeof x==="number");if(v.length)ref("ค่าเฉลี่ยของจุดกราฟ"+(sets[0].name===null?"":": "+(sets[0].name||"(ว่าง)")),sumFinite(v)/v.length,"#E66C37")}
-  if(s.target!=null&&s.target!==""&&!isNaN(+s.target))ref("เป้าหมาย",+s.target,"#D64550");
+  const target=s[targetKey(s)];if(target!=null&&target!==""&&Number.isFinite(+target))ref("เป้าหมาย",+target,"#D64550");
   return out}
 let sel=0,vtab="build";
 const pick=i=>{if(sel!==i){sel=i;mountPane()}};
@@ -426,6 +426,15 @@ function mountPane(){
   vb.dataset.tab=vtab;[...$("vtabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===vtab));
   const fld=(txt,node)=>{const l=el("label",{textContent:txt});l.append(node);return l};
   const repaint=()=>ts.dispatchEvent(new Event("change"));
+  const percent=isStack100(s),mode=displayMode(s);
+  const unitBox=el("div",{className:"visual-display"}),unitLabel=el("label",{textContent:"แสดงค่าเป็น"}),unitSelect=el("select",{ariaLabel:"แสดงค่าเป็น"});
+  unitSelect.append(...(percent?[["stack100","สัดส่วนภายในแต่ละกลุ่ม (100%)"]]:displayModes).map(([value,textContent])=>el("option",{value,textContent})));
+  unitSelect.value=mode;unitSelect.disabled=percent;
+  const unitHint=el("p",{className:"visual-display-hint"}),updateHint=()=>{
+    const v=unitSelect.value;unitHint.textContent=v==="stack100"?"กราฟซ้อน 100% คำนวณภายในแต่ละแกน":v==="total"?"เทียบผลรวมของค่าที่กราฟแสดงหลังกรอง":v==="max"?"เทียบค่าสูงสุดของค่าที่กราฟแสดงหลังกรอง":"แสดงค่าจากการคำนวณโดยตรง";
+  };
+  unitSelect.onchange=()=>{c._display(unitSelect.value);updateHint();mountPane()};
+  updateHint();unitLabel.append(unitSelect);unitBox.append(unitLabel,unitHint);parts.push(unitBox);
   // Make sorting visible even when Format or Analytics is selected.
   const sorting=el("div",{className:"visual-sort"}),sortTitle=el("div",{className:"visual-sort-title",textContent:"เรียงลำดับกราฟ"}),sortButtons=el("div",{className:"visual-sort-options"});
   sortButtons.setAttribute("role","group");sortButtons.setAttribute("aria-label","เรียงลำดับกราฟที่เลือก");
@@ -438,8 +447,11 @@ function mountPane(){
   updateSort();sorting.append(sortTitle,sortButtons);parts.push(sorting);
   if(vtab==="build"){
     const tg=el("div",{className:"tg"});
-    TYPES.forEach(([v,n,d])=>{const b=el("button",{title:n,innerHTML:icon(d),onclick:()=>{ts.value=v;repaint();mountPane()}});b.setAttribute("aria-label",n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
+    const allow100=canStack100(s);
+    TYPES.forEach(([v,n,d])=>{const locked=isStack100({type:v})&&!allow100,b=el("button",{title:locked?n+" — เลือกแยกตามก่อน":n,innerHTML:icon(d),disabled:locked,onclick:()=>{if(locked)return;ts.value=v;repaint();mountPane()}});b.setAttribute("aria-label",locked?n+" (ต้องเลือกแยกตามก่อน)":n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
+    for(const o of ts.options)o.disabled=isStack100({type:o.value})&&!allow100;
     parts.push(tg);
+    if(!allow100)parts.push(el("p",{className:"visual-display-hint",textContent:"กราฟซ้อน 100%: เลือกแยกตามคอลัมน์ที่ต่างจากแกนและมีอย่างน้อย 2 กลุ่ม"}));
   }
   if(vtab==="format"){
     const ti=el("input",{value:s.title||"",placeholder:c._name.placeholder,oninput:()=>{c._name.value=ti.value;c._name.dispatchEvent(new Event("input"))}});
@@ -450,8 +462,8 @@ function mountPane(){
     if(!REFT.includes(s.type))parts.push(el("p",{textContent:"ใช้ได้กับคอลัมน์ คอลัมน์ซ้อน เส้น และพื้นที่"}));
     else{
       const cb=el("input",{type:"checkbox",checked:!!s.avg,onchange:()=>{s.avg=cb.checked;repaint()}}),lb=el("label");lb.append(cb," เส้นค่าเฉลี่ย");
-      const tn=el("input",{type:"number",value:s.target??"",placeholder:"ค่าเป้าหมาย",oninput:()=>{s.target=tn.value;repaint()}});
-      parts.push(lb,fld("เส้นเป้าหมาย",tn));
+      const key=targetKey(s),tn=el("input",{type:"number",value:s[key]??"",placeholder:"ค่าเป้าหมาย",oninput:()=>{s[key]=tn.value;repaint()}});
+      parts.push(lb,fld(mode==="actual"?"เส้นเป้าหมาย":"เส้นเป้าหมาย (%)",tn));
     }
   }
   vb.replaceChildren(...parts);

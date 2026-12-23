@@ -210,6 +210,56 @@ function group(d,s){
   const partitions=split?out.map(p=>{const parts=new Map();for(const r of p[2]){const v=cellKey(r[s.series]),key=named.has(v)?v:OTHER;if(!parts.has(key))parts.set(key,[]);parts.get(key).push(r)}return parts}):[];
   return [out.map(p=>p[0]),names.map(name=>({name:name===OTHER?"อื่นๆ (รวมหมวดที่เหลือ)":name,data:name===null?out.map(p=>p[1]):out.map((p,i)=>calc(partitions[i].get(name)||[],s,[...groupFilter(p[0]),[s.series,r=>matches(r,name)]]))}))];
 }
+// Display modes act on the plotted aggregate values, never on the source rows.
+const isStack100=s=>s.type==="stackcol100"||s.type==="stackbar100";
+const canStack100=s=>{
+  if(!s.series||s.series===s.x||!cols.includes(s.series))return false;
+  let first,seen=false;for(const r of raw){const key=cellKey(r[s.series]);if(!seen){first=key;seen=true}else if(key!==first)return true}
+  return false;
+};
+const validChartType=s=>isStack100(s)&&!canStack100(s)?(s.type==="stackbar100"?"hbar":"bar"):s.type;
+const displayMode=s=>isStack100(s)?"stack100":(["total","max"].includes(s.displayMode)?s.displayMode:"actual");
+const displayModes=[["actual","ค่าจริง"],["total","% of Total — เทียบผลรวม"],["max","% of Max — เทียบค่าสูงสุด"]];
+const targetKey=s=>displayMode(s)==="total"?"targetTotal":displayMode(s)==="max"?"targetMax":"target";
+function displayData(d,s){
+  const [sourceLabels,sourceSets]=group(d,s),mode=displayMode(s);
+  if(mode==="actual")return {labels:sourceLabels,sets:sourceSets,actual:sourceSets,mode,warning:""};
+  let labels=sourceLabels,actual=sourceSets,sets=sourceSets.map(g=>({...g,data:[...g.data]})),warning="";
+  const numbers=sourceSets.flatMap(g=>g.data.filter(Number.isFinite));
+  if(mode==="stack100"){
+    norm100(s,labels,sets);
+    if(sourceSets.length<2&&labels.length)warning="ตัวกรองเหลือเพียงกลุ่มเดียว จึงได้ 100% ในแต่ละแท่ง";
+    if(labels.some((_,j)=>sourceSets.some(g=>Number.isFinite(g.data[j]))&&sourceSets.every(g=>!Number.isFinite(g.data[j])||g.data[j]===0)))warning+=(warning?" · ":"")+"กลุ่มที่มีผลรวมเป็นศูนย์ไม่สามารถคำนวณสัดส่วนได้";
+  }else if(mode==="total"||mode==="max"){
+    const denominator=mode==="total"?sumFinite(numbers):numbers.reduce((a,b)=>Math.max(a,b),-Infinity);
+    const valid=numbers.length>0&&Number.isFinite(denominator)&&(mode==="max"?denominator>0:denominator!==0);
+    if(!valid)warning=mode==="total"?"คำนวณ % of Total ไม่ได้: ผลรวมเป็นศูนย์หรือไม่มีค่าตัวเลข":"คำนวณ % of Max ไม่ได้: ค่าสูงสุดต้องมากกว่าศูนย์";
+    else if(denominator<0||numbers.some(v=>v<0))warning="มีค่าติดลบ สัดส่วนอาจติดลบหรือมากกว่า 100%";
+    sets.forEach(g=>{g.data=g.data.map(v=>{const n=valid&&Number.isFinite(v)?v/denominator*100:null;return Number.isFinite(n)?n:null})});
+    if(s.sort==="value"||s.sort==="valueAsc"){
+      const score=j=>{const vals=sets.map(g=>g.data[j]).filter(Number.isFinite);if(!vals.length)return null;const n=sumFinite(vals);return Number.isFinite(n)?n:null};
+      const scores=labels.map((_,j)=>score(j)),dir=s.sort==="valueAsc"?1:-1;
+      const indices=labels.map((_,j)=>j).sort((a,b)=>scores[a]===null?scores[b]===null?order(labels[a],labels[b]):1:scores[b]===null?-1:dir*(scores[a]-scores[b])||order(labels[a],labels[b]));
+      labels=indices.map(j=>sourceLabels[j]);actual=sourceSets.map(g=>({...g,data:indices.map(j=>g.data[j])}));sets=sets.map(g=>({...g,data:indices.map(j=>g.data[j])}));
+    }
+  }
+  return {labels,sets,actual,mode,warning};
+}
+const valueFormat=v=>Number.isFinite(v)?v.toLocaleString("th-TH",{maximumFractionDigits:2}):"–";
+function chartScales(s,mode){
+  const stacked=ST.includes(s.type),scales=stacked?{x:{stacked:true},y:{stacked:true}}:{};
+  if(mode==="actual"||["pie","doughnut"].includes(s.type))return scales;
+  const axis=["radar","polarArea"].includes(s.type)?"r":HB.includes(s.type)?"x":"y";
+  scales[axis]={...scales[axis],ticks:{callback:v=>valueFormat(Number(v))+"%"}};
+  return scales;
+}
+function percentTooltip(mode,actual){
+  if(mode==="actual")return {};
+  return {callbacks:{label:ctx=>{
+    const raw=actual[ctx.datasetIndex]?.data[ctx.dataIndex],v=ctx.raw,caption=ctx.dataset.label?ctx.dataset.label+": ":"";
+    return caption+valueFormat(v)+(Number.isFinite(v)?"%":"")+(Number.isFinite(raw)?" (ค่าจริง "+valueFormat(raw)+")":"");
+  }}};
+}
 const snapshot=()=>({search:$("search").value,filters:Object.fromEntries(Object.entries(filters).map(([c,f])=>[c,{set:[...f.set],min:f.min,max:f.max}]))});
 function crossFilter(s,label){
   if(!cols.includes(s.x))return;
@@ -229,15 +279,18 @@ function draw(){
     const card=el("div",{className:"card"}),head=el("div",{className:"head"}),set=el("div",{className:"set"}),box=el("div",{className:"box"}),cv=el("canvas"),name=el("input",{className:"title",ariaLabel:"ชื่อกราฟ",value:s.title||""}),warn=el("div",{role:"status"}),grip=el("span",{className:"grip",textContent:"⠿",title:"ลากเพื่อย้าย"});
     head.append(grip,name);
     if(specs.length>1)head.append(el("button",{textContent:"ลบ",className:"btn-subtle btn-danger-text",onclick:()=>{specs.splice(i,1);draw()}}));
-    let chart;
+    let chart,stackAdjusted=false;
+    const repairStack=()=>{const valid=validChartType(s);if(valid!==s.type){s.type=valid;stackAdjusted=true;const ts=set.querySelector("[data-k=type] select");if(ts)ts.value=valid}};
+    repairStack();
     const paint=()=>{
+      repairStack();
       if(mostly(s.x,day))s.bucket=s.bucket||"day";else delete s.bucket;
       const aggSelect=set.querySelector("[data-k=agg] select");aggSelect.disabled=!!model.m[s.y];aggSelect.title=aggSelect.disabled?"เมชเชอร์ใช้สูตร DAX ของตัวเอง":"";
       const auto=model.m[s.y]?`${s.y} ตาม ${s.x}`:`${s.agg==="count"?"จำนวนแถว":({avg:"ค่าเฉลี่ย ",countd:"นับไม่ซ้ำ ",sum:"ผลรวม ",min:"ต่ำสุด ",max:"สูงสุด "})[s.agg]+s.y} ตาม ${s.x}`;
       name.placeholder=model.m[s.y]?`${s.y} ตาม ${s.x}`:auto;
       if(chart)chart.destroy();
       queueSave();
-      const [labels,sets]=group(d,s),hasNegative=sets.some(g=>g.data.some(v=>typeof v==="number"&&v<0)),_n=norm100(s,labels,sets),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
+      const {labels,sets,actual,mode,warning}=displayData(d,s),hasNegative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0)),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
       const type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
       const palette=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
       warn.textContent=!model.m[s.y]&&!["count","countd"].includes(s.agg)&&!numeric().includes(s.y)?`"${s.y}" ไม่ใช่คอลัมน์ตัวเลข ให้เปลี่ยนคอลัมน์ค่า หรือใช้จำนวนแถว`:"";
@@ -247,18 +300,20 @@ function draw(){
       const invalid=!model.m[s.y]&&["sum","avg","min","max"].includes(s.agg)?d.filter(r=>!blank(r[s.y])&&!Number.isFinite(num(r[s.y]))).length:0;
       if(invalid)warn.textContent+=" มี "+invalid+" แถวที่ไม่ใช่ตัวเลข (ไม่นำมาคำนวณ)";
       if(bad)warn.textContent+=" มี "+bad+" แถวที่อ่านวันที่ไม่ได้";
-      if(/100$/.test(s.type)&&hasNegative)warn.textContent+=" กราฟ 100% ที่มีค่าติดลบคิดสัดส่วนจากผลรวมค่าสัมบูรณ์";
+      if(stackAdjusted){warn.textContent+=" เปลี่ยนเป็นกราฟปกติ เพราะกราฟซ้อน 100% ต้องเลือกแยกตามอย่างน้อย 2 กลุ่ม";stackAdjusted=false}
+      if(warning)warn.textContent+=" "+warning;
+      if(mode==="stack100"&&hasNegative)warn.textContent+=" กราฟ 100% ที่มีค่าติดลบคิดสัดส่วนจากผลรวมค่าสัมบูรณ์";
       if(model.m[s.y]){try{measure(s.y,flt(),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
       if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
       chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:sets.map((g,k)=>{const c=g.name===null?color:palette[k];
           return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:pie&&hasNegative?g.data.map(()=>null):g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
-        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>crossFilter(s,v))}},indexAxis:HB.includes(s.type)?"y":"x",scales:ST.includes(s.type)?{x:{stacked:true},y:{stacked:true}}:{},
-          plugins:{legend:{display:pie||sets[0].name!==null}}}});
+        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>crossFilter(s,v))}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),
+          plugins:{legend:{display:pie||sets[0].name!==null},tooltip:percentTooltip(mode,actual)}}});
     };
     const field=(text,key,list)=>{
       const l=el("label",{textContent:text}),q=el("select");
       q.append(...list.filter(([v])=>vis(v)||v===s[key]).map(([v,t])=>el("option",{value:v,textContent:t})));
-      q.value=s[key]||list[0][0];q.onchange=()=>{s[key]=q.value;if(key==="x"){delete s.bucket;draw();queueSave()}else paint()};
+      q.value=s[key]||list[0][0];q.onchange=()=>{s[key]=q.value;if(key==="x"){delete s.bucket;draw();queueSave()}else{paint();if(key==="series")mountPane()}};
       l.dataset.k=key;l.append(q);set.append(l);
     };
     const same=a=>a.map(c=>[c,c]);
@@ -275,7 +330,7 @@ function draw(){
     s.color=s.color||"green";
     field("สี","color",[["green","เขียว"],["blue","น้ำเงิน"],["purple","ม่วง"],["orange","ส้ม"]]);
     name.oninput=()=>{s.title=name.value;if(!s.series){chart.data.datasets[0].label=name.value||name.placeholder;chart.update()}queueSave()};
-    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;card._sort=value=>{if(!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};card.addEventListener("pointerdown",()=>pick(i));
+    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;card._display=mode=>{if(!displayModes.some(([v])=>v===mode)||isStack100(s)||s.displayMode===mode)return;s.displayMode=mode;paint()};card._sort=value=>{if(!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};card.addEventListener("pointerdown",()=>pick(i));
     if(presenting())place(card,grip,s,i);
     paint();
   });
