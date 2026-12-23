@@ -121,11 +121,52 @@ function showSuggest(){
 const db=new Promise((ok,no)=>{const q=indexedDB.open("mini-bi",2);q.onupgradeneeded=()=>{const d=q.result;for(const n of["files","canvas"])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:"name"})};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
 const store=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction("files",mode),q=fn(t.objectStore("files"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const get=async name=>{try{return await store("readonly",o=>o.get(name))}catch{return null}};
+// Report pages are saved datasets (each retains its own visuals, filters and model).
+let reportFileOrder=[],reportFileBusy=false,reportTabsKey="";
+try{const value=JSON.parse(localStorage.getItem("mini-bi-report-tab-order")||"[]");if(Array.isArray(value))reportFileOrder=value.filter(x=>typeof x==="string")}catch{}
+function renderReportFileTabs(records){
+  const bar=$("report-file-pages"),list=$("report-file-tablist"),add=$("report-add-files");if(!bar||!list||!add)return;
+  const names=[...new Set([...(current?[current]:[]),...records.map(f=>f.name)])];
+  reportFileOrder=[...reportFileOrder.filter(n=>names.includes(n)),...names.filter(n=>!reportFileOrder.includes(n))];
+  try{localStorage.setItem("mini-bi-report-tab-order",JSON.stringify(reportFileOrder))}catch{}
+  const key=JSON.stringify([reportFileOrder,current,reportFileBusy]);if(reportTabsKey===key)return;reportTabsKey=key;
+  const left=list.scrollLeft,focus=document.activeElement?.dataset?.reportFile;
+  list.replaceChildren(...reportFileOrder.map(name=>{
+    const b=el("button",{type:"button",className:"report-file-tab",textContent:name,title:name,disabled:reportFileBusy});b.dataset.reportFile=name;
+    b.setAttribute("aria-pressed",String(name===current));if(name===current)b.setAttribute("aria-current","page");
+    b.onclick=()=>openReportFile(name);return b;
+  }));list.scrollLeft=left;add.disabled=reportFileBusy;
+  const active=[...list.children].find(b=>b.dataset.reportFile===current);if(active&&list.clientWidth){
+    if(active.offsetLeft<list.scrollLeft)list.scrollLeft=active.offsetLeft;
+    else if(active.offsetLeft+active.offsetWidth>list.scrollLeft+list.clientWidth)list.scrollLeft=active.offsetLeft+active.offsetWidth-list.clientWidth;
+  }
+  if(focus&&!reportFileBusy)[...list.children].find(b=>b.dataset.reportFile===focus)?.focus({preventScroll:true});
+}
+async function openReportFile(name){
+  if(!name||name===current||reportFileBusy)return;
+  reportFileBusy=true;renderReportFileTabs(reportFileOrder.map(name=>({name})));
+  try{const file=await get(name);if(!file?.rows?.length)return alert("ไม่พบข้อมูลของไฟล์นี้");$("sheet").hidden=true;await load(file.rows,file.name);if(window.getRoute?.()!=="report")window.openView?.("report")}
+  finally{reportFileBusy=false;await listRecent()}
+}
+function setupReportFilePages(){
+  const add=$("report-add-files"),input=$("report-files-input"),status=$("report-file-status");if(!add||!input)return;
+  add.onclick=()=>input.click();
+  input.onchange=async()=>{
+    const selected=[...input.files];input.value="";if(!selected.length||reportFileBusy)return;
+    reportFileBusy=true;renderReportFileTabs(reportFileOrder.map(name=>({name})));status.textContent="กำลังนำเข้า "+selected.length+" ไฟล์…";
+    let first=null;
+    try{const result=await cvImportFiles(selected);first=result.added[0]||null;status.textContent="เพิ่ม "+result.added.length+" หน้า Report"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}
+    catch(e){status.textContent="นำเข้าไฟล์ไม่สำเร็จ"}
+    finally{reportFileBusy=false;await listRecent()}
+    if(first)await openReportFile(first);
+  };
+}
+setupReportFilePages();
 async function listRecent(){
   try{
     const all=(await store("readonly",o=>o.getAll())).sort((a,b)=>b.time-a.time);
     $("recent").replaceChildren(el("option",{value:"",textContent:all.length?"เลือกไฟล์ที่เคยเปิด":"ยังไม่มี"}),...all.map(f=>el("option",{value:f.name,textContent:f.name})));
-    $("recent").value=current;
+    $("recent").value=current;renderReportFileTabs(all);
   }catch{$("saved").textContent="เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้"}
 }
 async function save(){
@@ -159,6 +200,7 @@ async function load(rows,name,percentColumns){
   const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
   if(window.openView)window.openView(["report","table","model","dax","tmdl","canvas"].includes(slug)?slug:"report",false);
   else [...$("tabs").children].find(x=>x.getAttribute("aria-pressed")==="true")?.click();
+  listRecent();
 }
 function buildFilters(old){
   filters={};$("search").value=old?.search||"";
@@ -199,14 +241,22 @@ function buildFilters(old){
 }
 const base=ctx=>{const rows=ctx?ctx.rows:raw;return (ctx?ctx.dedupe:$("dedupe").checked)?[...new Map(rows.map(r=>[JSON.stringify(r),r])).values()]:rows};
 function flt(s,ctx){
-  const rows=ctx?ctx.rows:raw,names=ctx?ctx.cols:cols,active=ctx?ctx.filters:filters,word=String(ctx?ctx.search||"":$("search").value).trim().toLowerCase(),out=[];
-  if(word)out.push([null,r=>names.some(c=>cellKey(r[c]).toLowerCase().includes(word))]);
-  for(const c of names){const filter=active?.[c];if(!filter)continue;const f={set:new Set(filter.set||[]),min:filter.min??"",max:filter.max??""};if(!f.set.size&&f.min===""&&f.max==="")continue;
+  const rows=ctx?ctx.rows:raw,names=ctx?ctx.cols:cols,active=ctx?ctx.filters:filters,out=[];
+  const addSearch=word=>{word=String(word||"").trim().toLowerCase();if(word)out.push([null,r=>names.some(c=>cellKey(r[c]).toLowerCase().includes(word))])};
+  const addField=(c,filter)=>{
+    if(!names.includes(c)||!filter)return;
+    const f={set:new Set(filter.set||filter.values||[]),min:filter.min??"",max:filter.max??""};if(!f.set.size&&f.min===""&&f.max==="")return;
     const vals=rows.map(r=>r[c]).filter(v=>!blank(v)),isDay=(f.min!==""||f.max!=="")&&vals.length>0&&vals.filter(day).length>=vals.length*.8;
     out.push([c,r=>{if(f.set.size&&!f.set.has(cellKey(r[c])))return false;
       if(f.min===""&&f.max==="")return true;
       if(isDay){const t=day(r[c]);return t!==""&&(!f.min||t>=f.min)&&(!f.max||t<=f.max)}
-      const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}])}
+      const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}]);
+  };
+  addSearch(ctx?ctx.search:$("search").value);
+  for(const c of names)addField(c,active?.[c]);
+  // Each Canvas visual owns its serialized filters; never modify the Report or another visual.
+  addSearch(s?.canvasFilters?.search);
+  for(const f of s?.canvasFilters?.fields||[])addField(f.column,f);
   const point=chartPointFilter(s,ctx);if(point){const selected=new Set(point.values);out.push([point.x,r=>selected.has(cellKey(r[point.x]))])}
   return out;
 }
@@ -353,7 +403,8 @@ function externalChartTooltip({chart,tooltip}){
   const anchor={x:r.left+tooltip.caretX*sx,y:r.top+tooltip.caretY*sy};
   if(!Number.isFinite(anchor.x)||!Number.isFinite(anchor.y)||anchor.x<viewport.left-8||anchor.x>viewport.right+8||anchor.y<viewport.top-8||anchor.y>viewport.bottom+8){hideChartTooltip(chart);return}
   const plot=a?{left:r.left+a.left*sx,right:r.left+a.right*sx,top:r.top+a.top*sy,bottom:r.top+a.bottom*sy}:r;
-  if(!biTipNode){biTipNode=el("div",{className:"bi-chart-tooltip",hidden:true});biTipNode.setAttribute("aria-hidden","true");document.body.append(biTipNode)}
+  if(!biTipNode){biTipNode=el("div",{className:"bi-chart-tooltip",hidden:true});biTipNode.setAttribute("aria-hidden","true")}
+  const tipParent=chart.canvas.closest?.("dialog[open]")||document.body;if(biTipNode.parentNode!==tipParent)tipParent.append(biTipNode);
   const node=biTipNode,parts=[];
   const add=(lines,cls="",color=null)=>{for(const line of lines||[])parts.push({text:String(line),cls,color})};
   add(tooltip.title,"bi-tip-title");add(tooltip.beforeBody);
