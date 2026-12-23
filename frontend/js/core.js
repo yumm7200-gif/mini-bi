@@ -320,6 +320,74 @@ function chartScales(s,mode){
   scales[axis]={...scales[axis],ticks:{callback:v=>mode==="actual"?ratioFormat(Number(v)):valueFormat(Number(v))+"%"}};
   return scales;
 }
+/* One non-interactive HTML tooltip, shared by charts but owned by its active chart.
+   Positions are CSS viewport pixels (not chart device pixels). */
+function tooltipAxis(anchor,length,gap,preferAfter,regions){
+  const fits=(start,lo,hi)=>start>=lo&&start+length<=hi;
+  const after=anchor+gap,before=anchor-gap-length;
+  for(const [lo,hi] of regions){
+    const first=preferAfter?after:before,second=preferAfter?before:after;
+    if(fits(first,lo,hi))return first;
+    if(fits(second,lo,hi))return second;
+  }
+  const [lo,hi]=regions.at(-1);
+  const ideal=hi-anchor>=anchor-lo?after:before;
+  return Math.max(lo,Math.min(Math.max(lo,hi-length),ideal));
+}
+function smartTooltipPosition(anchor,size,plot,frame,viewport){
+  const regions=(key,end)=>[plot,frame,viewport].map(r=>[Math.max(r[key],viewport[key]),Math.min(r[end],viewport[end])]).filter(([lo,hi])=>lo<=hi);
+  const left=tooltipAxis(anchor.x,size.width,16,true,regions("left","right"));
+  const top=tooltipAxis(anchor.y,size.height,12,false,regions("top","bottom"));
+  return {left,top};
+}
+let biTipNode=null,biTipOwner=null,biTipKey="";
+function hideChartTooltip(chart){
+  if(chart&&biTipOwner!==chart)return;
+  if(biTipNode)biTipNode.hidden=true;biTipOwner=null;
+}
+function externalChartTooltip({chart,tooltip}){
+  if(!tooltip.opacity||!chart.canvas?.isConnected||!chart.width||!chart.height){hideChartTooltip(chart);return}
+  const r=chart.canvas.getBoundingClientRect(),viewport={left:8,top:8,right:Math.max(8,document.documentElement.clientWidth-8),bottom:Math.max(8,document.documentElement.clientHeight-8)};
+  if(!r.width||!r.height||r.right<viewport.left||r.left>viewport.right||r.bottom<viewport.top||r.top>viewport.bottom){hideChartTooltip(chart);return}
+  const sx=r.width/chart.width,sy=r.height/chart.height,a=chart.chartArea;
+  const anchor={x:r.left+tooltip.caretX*sx,y:r.top+tooltip.caretY*sy};
+  if(!Number.isFinite(anchor.x)||!Number.isFinite(anchor.y)||anchor.x<viewport.left-8||anchor.x>viewport.right+8||anchor.y<viewport.top-8||anchor.y>viewport.bottom+8){hideChartTooltip(chart);return}
+  const plot=a?{left:r.left+a.left*sx,right:r.left+a.right*sx,top:r.top+a.top*sy,bottom:r.top+a.bottom*sy}:r;
+  if(!biTipNode){biTipNode=el("div",{className:"bi-chart-tooltip",hidden:true});biTipNode.setAttribute("aria-hidden","true");document.body.append(biTipNode)}
+  const node=biTipNode,parts=[];
+  const add=(lines,cls="",color=null)=>{for(const line of lines||[])parts.push({text:String(line),cls,color})};
+  add(tooltip.title,"bi-tip-title");add(tooltip.beforeBody);
+  (tooltip.body||[]).forEach((body,i)=>{add(body.before);const c=tooltip.labelColors?.[i]?.backgroundColor;add(body.lines,"bi-tip-line",tooltip.options?.displayColors!==false&&typeof c==="string"?c:null);add(body.after)});
+  add(tooltip.afterBody,"bi-tip-detail");add(tooltip.footer,"bi-tip-title");
+  const key=JSON.stringify(parts);
+  if(key!==biTipKey){
+    node.replaceChildren(...parts.map(p=>{const row=el("div",{className:p.cls});if(p.color){const swatch=el("span",{className:"bi-tip-swatch"});swatch.style.backgroundColor=p.color;row.append(swatch)}row.append(el("span",{textContent:p.text}));return row}));
+    biTipKey=key;
+  }
+  node.style.maxWidth=Math.min(320,Math.max(1,viewport.right-viewport.left))+"px";
+  node.style.maxHeight=Math.max(1,viewport.bottom-viewport.top)+"px";
+  // Measure without rendering at an old position. No movement animation, so the tip cannot lag the mouse.
+  node.style.visibility="hidden";node.hidden=false;
+  const size={width:node.offsetWidth,height:node.offsetHeight};
+  const {left,top}=smartTooltipPosition(anchor,size,plot,r,viewport);
+  node.style.left=Math.round(left)+"px";node.style.top=Math.round(top)+"px";node.style.visibility="visible";biTipOwner=chart;
+}
+function installChartTooltip(){
+  // Positioner follows the event itself instead of the centre/end of a bar.
+  Chart.Tooltip.positioners.biCursor=function(elements,eventPosition){
+    if(!elements.length)return false;
+    if(Number.isFinite(eventPosition?.x)&&Number.isFinite(eventPosition?.y))return eventPosition;
+    return Chart.Tooltip.positioners.average.call(this,elements,eventPosition);
+  };
+  Object.assign(Chart.defaults.plugins.tooltip,{enabled:false,position:"biCursor",external:externalChartTooltip});
+  Chart.register({id:"biTooltipCleanup",beforeUpdate:hideChartTooltip,afterDestroy:hideChartTooltip,resize:hideChartTooltip,
+    afterEvent(chart,args){if(args.event.type==="mouseout")hideChartTooltip(chart)}});
+  addEventListener("scroll",()=>hideChartTooltip(),true);
+  addEventListener("resize",()=>hideChartTooltip());
+  addEventListener("fullscreenchange",()=>hideChartTooltip());
+}
+if(typeof Chart!=="undefined"&&Chart.Tooltip?.positioners)installChartTooltip();
+
 function percentTooltip(mode,actual,s){
   const rate=s&&isRatioMetric(s);if(mode==="actual"&&!rate)return {};
   return {callbacks:{label:ctx=>{
