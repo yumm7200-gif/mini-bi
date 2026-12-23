@@ -91,49 +91,117 @@ function refresh(){
   buildFilters(keep);queueSave();
 }
 const btn=(t,f)=>{const k=String(t);return el("button",{textContent:t,onclick:f,className:/^ลบ/.test(k)?"btn-subtle btn-danger-text":/^(บันทึกสูตร|นำไปใช้|สร้าง$|เรียกใช้|▶|\+ วางกราฟ)/.test(k)?"btn-primary":/^(แก้ไข|เปลี่ยนชื่อ)/.test(k)?"btn-subtle":""})};
+/* Lightweight table editor: draw the selected page, not the entire dataset. */
+const TV_TYPES=[["text","ข้อความ"],["num","ตัวเลข"],["date","วันที่"],["currency","สกุลเงิน"]];
+const tv={key:"0",page:0,size:25,seq:0,file:null};
+const tvNumber=new Intl.NumberFormat("th-TH",{maximumFractionDigits:12});
+const tvCurrency=new Intl.NumberFormat("th-TH",{minimumFractionDigits:2,maximumFractionDigits:2});
+const tvIcons={left:"M15 18l-6-6 6-6",right:"M9 18l6-6-6-6",send:"M4 4h16v16H4zM8 16l8-8M10 8h6v6"};
+function tvButton(label,fn,cls="",ico=""){
+  const b=el("button",{type:"button",className:"tv-btn "+cls,textContent:label,onclick:fn});
+  if(ico){const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),path=document.createElementNS(svg.namespaceURI,"path");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");path.setAttribute("d",tvIcons[ico]);svg.append(path);b.prepend(svg)}
+  return b;
+}
+function tvToast(message){
+  let t=$("tvToast");if(!t){t=el("div",{id:"tvToast",className:"tv-toast",role:"status"});$("dataview").append(t)}
+  t.textContent=message;t.hidden=false;clearTimeout(tv.toastTimer);tv.toastTimer=setTimeout(()=>{t.hidden=true},3000);
+}
+/* One reusable, accessible confirm / rename dialog. */
+function tvDialog({title,message,value,action,danger=false,onConfirm}){
+  let old=$("tvDialog");if(old){if(old.open)old.close();old.remove()}
+  const d=el("dialog",{id:"tvDialog",className:"tv-dialog"}),h=el("h2",{id:"tvDialogTitle",textContent:title}),p=el("p",{textContent:message}),form=el("form"),error=el("p",{className:"tv-dialog-error",role:"alert"});
+  d.setAttribute("aria-labelledby",h.id);d.append(h,p);
+  const input=value===undefined?null:el("input",{type:"text",value,required:true,ariaLabel:"ชื่อคอลัมน์ใหม่",maxLength:200});
+  if(input)form.append(input);const cancel=tvButton("ยกเลิก",()=>d.close()),confirmButton=tvButton(action,undefined,danger?"tv-danger":"tv-primary");confirmButton.type="submit";
+  const actions=el("div",{className:"tv-dialog-actions"});actions.append(cancel,confirmButton);form.append(error,actions);d.append(form);
+  form.onsubmit=e=>{e.preventDefault();try{const after=onConfirm(input?.value.trim());d.close();if(typeof after==="function")after()}catch(e){error.textContent=e.message}};
+  d.addEventListener("close",()=>d.remove(),{once:true});$("dataview").append(d);d.showModal();if(input){input.focus();input.select()}else cancel.focus();
+}
+function tvType(rows,c,main){
+  const explicit=main&&model.types&&Object.prototype.hasOwnProperty.call(model.types,c)?model.types[c]:null;
+  if(TV_TYPES.some(([v])=>v===explicit))return explicit;
+  const values=rows.slice(0,100).map(r=>r[c]).filter(v=>v!==""&&v!==null&&v!==undefined);
+  if(!values.length)return "text";
+  if(values.every(v=>typeof v==="number"&&Number.isFinite(v)))return "num";
+  if(values.every(v=>typeof v==="string"&&day(v)))return "date";
+  if(values.every(v=>Number.isFinite(num(v))))return "num";
+  return "text";
+}
+function tvFormat(value,type){
+  if(value===null||value===undefined||value==="")return "";
+  if(type==="num"||type==="currency"){const n=num(value);if(Number.isFinite(n))return (type==="currency"?tvCurrency:tvNumber).format(n)}
+  return String(value);
+}
+function tvApplyType(c,type){
+  const fn=type==="text"?String:type==="date"?day:num;
+  const next=raw.map(r=>r[c]===null||r[c]===undefined||r[c]===""?"":fn(r[c]));
+  const bad=next.filter((v,i)=>raw[i][c]!==""&&raw[i][c]!==null&&raw[i][c]!==undefined&&(v===""||(typeof v==="number"&&!Number.isFinite(v)))).length;
+  const apply=()=>{raw.forEach((r,i)=>r[c]=typeof next[i]==="number"&&!Number.isFinite(next[i])?"":next[i]);model.types={...(model.types||{}),[c]:type};refresh();showData();};
+  if(bad)tvDialog({title:"ยืนยันการเปลี่ยนชนิดข้อมูล",message:`${bad} ค่าแปลงไม่ได้และจะกลายเป็นค่าว่าง ดำเนินการต่อหรือไม่?`,action:"เปลี่ยนชนิด",onConfirm:()=>apply});else apply();
+}
 function renameCol(o){
-  const n=prompt("ชื่อใหม่ของคอลัมน์",o)?.trim();if(!n||n===o)return;if(cols.includes(n)||model.m[n])return alert("ชื่อซ้ำ");
-  raw=raw.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k===o?n:k,v])));
-  model.r.forEach(x=>{if(x.from===o)x.from=n});model.h=model.h.map(c=>c===o?n:c);
-  for(const g of [model.m,model.c])for(const k in g)g[k]=g[k].split("["+o+"]").join("["+n+"]");
-  if(o in model.c){model.c[n]=model.c[o];delete model.c[o]}
-  for(const s of specs)for(const k of ["x","y","series"])if(s[k]===o)s[k]=n;
-  kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}
-  refresh();showData();
+  tvDialog({title:"เปลี่ยนชื่อคอลัมน์",message:"ระบุชื่อใหม่สำหรับคอลัมน์นี้",value:o,action:"บันทึก",onConfirm:n=>{
+    if(!n)throw Error("กรุณากรอกชื่อคอลัมน์");if(n===o)return;
+    if(cols.includes(n)||Object.hasOwn(model.m,n)||["__proto__","constructor","prototype"].includes(n))throw Error("ชื่อนี้ถูกใช้แล้วหรือไม่สามารถใช้ได้");
+    raw=raw.map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k===o?n:k,v])));
+    model.r.forEach(x=>{if(x.from===o)x.from=n});model.h=model.h.map(c=>c===o?n:c);
+    for(const g of [model.m,model.c])for(const k in g)g[k]=g[k].split("["+o+"]").join("["+n+"]");
+    if(Object.hasOwn(model.c,o)){model.c[n]=model.c[o];delete model.c[o]}
+    if(model.types&&Object.hasOwn(model.types,o)){model.types[n]=model.types[o];delete model.types[o]}
+    for(const s of specs)for(const k of ["x","y","series"])if(s[k]===o)s[k]=n;
+    kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}if(cross.has(o)){cross.delete(o);cross.add(n)}
+    refresh();return ()=>showData().then(()=>tvToast("เปลี่ยนชื่อคอลัมน์แล้ว"));
+  }});
 }
-let tableName="";
-const tv={key:"0",page:0,size:25,seq:0};
+function tvDelete(c){
+  if(cols.length<2){tvToast("ต้องเหลืออย่างน้อยหนึ่งคอลัมน์");return}
+  tvDialog({title:"ยืนยันการลบคอลัมน์",message:`ลบ “${c}” ออกจากตารางนี้หรือไม่? กราฟและสูตรที่อ้างอิงคอลัมน์นี้อาจต้องปรับใหม่`,action:"ลบคอลัมน์",danger:true,onConfirm:()=>{
+    if(cols.length<2)throw Error("ต้องเหลืออย่างน้อยหนึ่งคอลัมน์");
+    delete model.c[c];if(model.types)delete model.types[c];model.h=model.h.filter(n=>n!==c);raw.forEach(r=>delete r[c]);delete filters[c];cross.delete(c);refresh();return ()=>showData().then(()=>tvToast("ลบคอลัมน์แล้ว"));
+  }});
+}
 async function showData(){
-  const seq=++tv.seq,all=await cvSources();if(seq!==tv.seq)return;
-  const keys=all.map(x=>x.file===current?(x.table?"m:"+x.table:"0"):x.file+"\u0001"+x.table);
-  let i=keys.indexOf(tv.key);if(i<0){i=0;tv.key=keys[0];tv.page=0}
-  const src=all[i];if(!src)return $("dataview").replaceChildren();
-  const main=tv.key==="0",names=main?cols:Object.keys(src.rows[0]),rows=main?raw:src.rows;
-  const go=k=>{tv.key=keys[k];tv.page=0;showData()};
-  const tabs=el("div",{className:"tvtabs"}),prev=btn("‹ ตารางก่อน",()=>go(i-1)),next=btn("ตารางถัดไป ›",()=>go(i+1));
-  prev.disabled=!i;next.disabled=i===all.length-1;tabs.append(prev);
-  all.forEach((x,k)=>{const t=btn(k?x.label:"ข้อมูล (ตารางหลัก)",()=>go(k));t.setAttribute("aria-pressed",k===i);tabs.append(t)});tabs.append(next);
-  const head=el("tr");
-  if(!main)head.append(...names.map(c=>el("th",{textContent:c})));
-  else head.append(...cols.map(c=>{const th=el("th",{textContent:(c in model.c?"ƒ ":"")+c+" "}),type=el("select",{ariaLabel:"ชนิดของ "+c});
-    for(const [v,t] of [["","ชนิดข้อมูล"],["num","ตัวเลข"],["text","ข้อความ"],["date","วันที่"]])type.append(el("option",{value:v,textContent:t}));
-    type.onchange=()=>{const fn={num,text:String,date:day}[type.value];if(!fn)return;
-      const next=raw.map(r=>r[c]===""?"":fn(r[c])),bad=next.filter(v=>v===""||Number.isNaN(v)).length-raw.filter(r=>r[c]==="").length;
-      if(bad&&!confirm(`${bad} ค่าแปลงไม่ได้และจะกลายเป็นค่าว่าง ดำเนินการต่อ?`))return showData();
-      raw.forEach((r,i)=>r[c]=Number.isNaN(next[i])?"":next[i]);refresh();showData()};
-    if(!model.d.includes(c)||c in model.c)th.append(el("br"),type,btn("เปลี่ยนชื่อ",()=>renameCol(c)),btn("ลบ",()=>{if(cols.length<2||!confirm("ลบคอลัมน์ "+c+"?"))return;delete model.c[c];raw.forEach(r=>delete r[c]);delete filters[c];refresh();showData()}));return th}));
-  const pages=Math.max(1,Math.ceil(rows.length/tv.size));tv.page=Math.min(tv.page,pages-1);
-  const from=tv.page*tv.size,table=el("table"),wrap=el("div",{className:"scroll card tvwrap"});
-  table.append(head,...rows.slice(from,from+tv.size).map(r=>{const tr=el("tr");tr.append(...names.map(c=>el("td",{textContent:r[c]})));return tr}));
-  wrap.append(table);
-  const size=el("select",{ariaLabel:"จำนวนแถวต่อหน้า"});size.append(...[25,50,75,100].map(n=>el("option",{value:n,textContent:n+" แถว"})));
-  size.value=tv.size;size.onchange=()=>{tv.size=+size.value;tv.page=0;showData()};
-  const back=btn("‹",()=>{tv.page--;showData()}),fwd=btn("›",()=>{tv.page++;showData()});back.disabled=!tv.page;fwd.disabled=tv.page>=pages-1;
-  const bar=el("div",{className:"bar tvbar"});
-  bar.append("แสดง",size,back,el("span",{textContent:`หน้า ${tv.page+1} / ${pages}`}),fwd,el("span",{textContent:`${rows.length} แถว ${names.length} คอลัมน์`}),
-    btn("ส่งตารางไปแคนวาส",()=>cvSendTable({type:"rawtable",src:{file:src.file,table:src.table},title:src.label,rows:Math.min(tv.size,25),page:tv.page*Math.ceil(tv.size/25)})));
-  $("dataview").replaceChildren(tabs,bar,wrap);
+  const seq=++tv.seq;if(tv.file!==current){tv.file=current;tv.key="0";tv.page=0}
+  let all;try{all=await cvSources()}catch(e){if(seq===tv.seq)$("dataview").replaceChildren(el("p",{className:"tv-empty",textContent:"โหลดตารางไม่สำเร็จ: "+e.message}));return}
+  if(seq!==tv.seq)return;
+  renderDataTable(all);
 }
+function renderDataTable(all){
+  const root=$("dataview"),keys=all.map(x=>x.file===current?(x.table?"m:"+x.table:"0"):x.file+"\u0001"+x.table);
+  let i=keys.indexOf(tv.key);if(i<0){i=0;tv.key=keys[0]||"0";tv.page=0}
+  const src=all[i];if(!src){root.replaceChildren(el("p",{className:"tv-empty",textContent:"ยังไม่มีข้อมูลในตาราง"}));return}
+  const main=tv.key==="0",names=main?cols:Object.keys(src.rows[0]||{}),rows=main?raw:src.rows;
+  const pages=Math.max(1,Math.ceil(rows.length/tv.size));tv.page=Math.max(0,Math.min(tv.page,pages-1));
+  const from=tv.page*tv.size,to=Math.min(rows.length,from+tv.size),types=names.map(c=>tvType(rows,c,main));
+  const rerender=()=>renderDataTable(all),go=k=>{if(k<0||k>=all.length)return;tv.key=keys[k];tv.page=0;rerender();};
+  const page=el("div",{className:"tv-editor"}),header=el("header",{className:"tv-header"}),left=el("div",{className:"tv-heading"}),titlewrap=el("div"),titleline=el("div",{className:"tv-titleline"});
+  titleline.append(el("h1",{textContent:"จัดการข้อมูลตาราง"}),el("span",{className:"tv-badge",textContent:`${tvNumber.format(rows.length)} แถว · ${tvNumber.format(names.length)} คอลัมน์`}));
+  titlewrap.append(titleline,el("p",{textContent:"ตรวจสอบโครงสร้างข้อมูล กำหนดชนิดข้อมูล และจัดการคอลัมน์ก่อนส่งไปแคนวาส"}));
+  left.append(tvButton("ย้อนกลับ",()=>openView("report"),"","left"),titlewrap);
+  header.append(left,tvButton("ส่งตารางไปแคนวาส",()=>cvSendTable({type:"rawtable",src:{file:src.file,table:src.table},title:src.label,rows:Math.min(tv.size,25),page:Math.floor(from/25)}),"tv-primary","send"));
+  const tabs=el("div",{className:"tvtabs tv-nav"}),prev=tvButton("ตารางก่อน",()=>go(i-1),"","left"),next=tvButton("ตารางถัดไป",()=>go(i+1),"","right"),tablist=el("div",{className:"tv-tablist",role:"group",ariaLabel:"เลือกตาราง"});
+  prev.disabled=!i;next.disabled=i===all.length-1;
+  all.forEach((x,k)=>{const b=tvButton(k?x.label:"ข้อมูล (ตารางหลัก)",()=>go(k),"tv-tab");b.setAttribute("aria-pressed",String(k===i));b.title=x.label;tablist.append(b)});tabs.append(prev,tablist,next);
+  const card=el("section",{className:"tv-card",ariaLabel:"ข้อมูลตาราง"}),bar=el("div",{className:"tvbar tv-toolbar"}),controls=el("div",{className:"tv-controls"}),size=el("select",{ariaLabel:"จำนวนแถวต่อหน้า"});
+  size.append(...[25,50,100].map(n=>el("option",{value:n,textContent:n+" แถว"})));size.value=tv.size;size.onchange=()=>{tv.size=+size.value;tv.page=0;rerender()};
+  const back=tvButton("",()=>{tv.page--;rerender()},"tv-square","left"),fwd=tvButton("",()=>{tv.page++;rerender()},"tv-square","right");back.setAttribute("aria-label","หน้าก่อนหน้า");fwd.setAttribute("aria-label","หน้าถัดไป");back.disabled=!tv.page;fwd.disabled=tv.page>=pages-1;
+  controls.append(el("span",{textContent:"แสดง"}),size,el("span",{className:"tv-separator"}),back,el("span",{className:"tv-pagecount",textContent:`หน้า ${tv.page+1} / ${pages}`}),fwd);
+  bar.append(controls,el("span",{className:"tv-count",textContent:`แสดง ${rows.length?from+1:0}–${to} จาก ${tvNumber.format(rows.length)} แถว`}));
+  const wrap=el("div",{className:"tvwrap tv-table-scroll"}),table=el("table",{className:"tv-data-table"}),thead=el("thead"),head=el("tr");
+  names.forEach((c,k)=>{
+    const th=el("th"),stack=el("div",{className:"tv-th-inner"}),name=el("span",{className:"tv-col-name",textContent:(main&&Object.hasOwn(model.c,c)?"ƒ ":"")+c,title:c});th.scope="col";stack.append(name);
+    const calculated=main&&Object.hasOwn(model.c,c),editable=main&&(!model.d.includes(c)||calculated),type=el("select",{className:"tv-type",ariaLabel:"ชนิดข้อมูลของ "+c});
+    type.append(...TV_TYPES.map(([v,t])=>el("option",{value:v,textContent:t})));type.value=types[k];type.disabled=!editable||calculated;
+    type.onchange=()=>{const val=type.value;type.value=types[k];if(val!==types[k])tvApplyType(c,val)};stack.append(type);
+    if(editable){const actions=el("div",{className:"tv-col-actions"});actions.append(tvButton("เปลี่ยนชื่อ",()=>renameCol(c),"tv-link"),tvButton("ลบ",()=>tvDelete(c),"tv-link tv-remove"));stack.append(actions)}
+    th.append(stack);head.append(th);
+  });thead.append(head);const tbody=el("tbody"),fragment=document.createDocumentFragment();
+  for(const r of rows.slice(from,to)){const tr=el("tr");names.forEach((c,k)=>tr.append(el("td",{className:types[k]==="num"||types[k]==="currency"?"tv-numeric":"",textContent:tvFormat(r[c],types[k])})));fragment.append(tr)}tbody.append(fragment);table.append(thead,tbody);wrap.append(table);
+  const foot=el("div",{className:"tv-footer"});foot.append(el("span",{textContent:main?"คลิกเปลี่ยนชื่อหรือลบในหัวคอลัมน์เพื่อปรับโครงสร้างตาราง":"กำลังดูตารางอื่นแบบอ่านอย่างเดียว — เปิดไฟล์ต้นทางเพื่อแก้ไข"}),el("span",{textContent:"ตัวเลขจัดแนวชิดขวา"}));
+  card.append(bar,wrap,foot);page.append(header,tabs,card);root.replaceChildren(page);
+  const active=tablist.children[i];if(active&&tablist.scrollWidth>tablist.clientWidth)tablist.scrollLeft=Math.max(0,active.offsetLeft-tablist.offsetLeft-tablist.clientWidth/2+active.offsetWidth/2);
+}
+
 function showDax(kind="m",name=""){
   const box=el("div",{className:"card"}),q=el("textarea",{ariaLabel:"สูตร DAX",placeholder:kind==="m"?"ยอดรวม = SUM([ยอดขาย])":"ภาษี = [ยอดขาย] * 0.07",value:name?name+" = "+model[kind][name]:""}),msg=el("p",{role:"status"});
   const save=()=>{const m=q.value.match(/^\s*([^=\[\]]+?)\s*=([\s\S]+)$/);if(!m)return msg.textContent="เขียนในรูป ชื่อ = สูตร";

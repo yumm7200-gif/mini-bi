@@ -156,3 +156,66 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 .lyrow{padding:6px;margin-top:4px;border:1px solid var(--line);border-radius:8px}.lyrow.on{border-color:var(--accent)}.lyrow.child{margin-left:16px}
 .lyrow span,.lyrow input:not([type=checkbox]){flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
 .cvi.msel{outline:2px dashed var(--accent)}
+
+
+/* Data table editor — scoped to the Table view. */
+#dataview{--tv-bg:#f8fafc;--tv-card:#fff;--tv-text:#0f172a;--tv-muted:#64748b;--tv-line:#e2e8f0;--tv-hover:#f1f5f9;--tv-primary:#1d4ed8;--tv-onprimary:#fff;--tv-danger:#b91c1c;--tv-error-bg:#fef2f2}
+:root[data-theme=dark] #dataview{--tv-bg:#161b22;--tv-card:#202731;--tv-text:#e7edf5;--tv-muted:#9aa9bd;--tv-line:#364252;--tv-hover:#283340;--tv-primary:#82b1ff;--tv-onprimary:#10213c;--tv-danger:#fda4a4;--tv-error-bg:#392b2e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #dataview{--tv-bg:#161b22;--tv-card:#202731;--tv-text:#e7edf5;--tv-muted:#9aa9bd;--tv-line:#364252;--tv-hover:#283340;--tv-primary:#82b1ff;--tv-onprimary:#10213c;--tv-danger:#fda4a4;--tv-error-bg:#392b2e}}
+#dataview .tv-editor{max-width:1440px;margin:0 auto;padding:16px 16px 12px;color:var(--tv-text);background:var(--tv-bg);border-radius:10px;min-width:0;font-family:'Segoe UI','Leelawadee UI','Noto Sans Thai',system-ui,sans-serif}
+#dataview .tv-header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:var(--tv-card);border:1px solid var(--tv-line);border-radius:12px;padding:16px 20px;margin-bottom:16px}
+#dataview .tv-heading{display:flex;align-items:center;gap:15px;min-width:0;flex:1}
+#dataview .tv-heading>div{min-width:0}
+#dataview .tv-titleline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#dataview .tv-titleline h1{font-size:19px;line-height:1.4;font-weight:650;margin:0;color:var(--tv-text)}
+#dataview .tv-heading p{margin:2px 0 0;font-size:12px;color:var(--tv-muted);line-height:1.55}
+#dataview .tv-badge{display:inline-flex;align-items:center;white-space:nowrap;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;padding:3px 7px;border:1px solid var(--tv-line);background:var(--tv-bg);border-radius:6px;color:var(--tv-muted)}
+#dataview .tv-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:6px 11px;border:1px solid var(--tv-line);border-radius:8px;background:var(--tv-card);color:var(--tv-text);white-space:nowrap;font-size:12px;font-weight:600;line-height:1.4;cursor:pointer;box-shadow:none}
+#dataview .tv-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#dataview .tv-btn:hover{background:var(--tv-hover)}
+#dataview .tv-btn:disabled{opacity:.42;cursor:default}
+#dataview .tv-btn:focus-visible,#dataview select:focus-visible,#dataview .tv-dialog input:focus-visible{outline:2px solid var(--tv-primary);outline-offset:2px}
+#dataview .tv-btn.tv-primary{background:var(--tv-primary);border-color:var(--tv-primary);color:var(--tv-onprimary)}
+#dataview .tv-btn.tv-primary:hover{filter:brightness(.94)}
+#dataview .tv-nav{display:flex;align-items:center;gap:8px;margin:0 0 14px;border:0;padding:0;overflow:visible;min-width:0}
+#dataview .tv-nav>.tv-btn{flex:none}
+#dataview .tv-tablist{display:flex;align-items:center;gap:5px;min-width:0;flex:1;padding:4px;background:var(--tv-card);border:1px solid var(--tv-line);border-radius:10px;overflow-x:auto;scrollbar-width:thin}
+#dataview .tv-tablist .tv-btn{flex:none;border:0;color:var(--tv-muted);max-width:280px;overflow:hidden;text-overflow:ellipsis;display:block;text-align:center}
+#dataview .tv-tablist .tv-btn[aria-pressed=true]{background:var(--tv-primary);color:var(--tv-onprimary);border:0;box-shadow:none}
+#dataview .tv-card{background:var(--tv-card);border:1px solid var(--tv-line);border-radius:12px;box-shadow:0 1px 2px #0001;overflow:hidden;min-width:0}
+#dataview .tv-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0;padding:12px 16px;background:var(--tv-bg);border-bottom:1px solid var(--tv-line);color:var(--tv-muted);font-size:12px}
+#dataview .tv-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#dataview .tv-controls select,#dataview .tv-type{min-height:30px;margin:0;padding:5px 8px;border:1px solid var(--tv-line);border-radius:7px;color:var(--tv-text);background:var(--tv-card);font-size:12px;max-width:100%}
+#dataview .tv-type:disabled{opacity:.75}
+#dataview .tv-separator{width:1px;height:17px;background:var(--tv-line);margin:0 3px}
+#dataview .tv-square{width:32px;height:32px;padding:0}
+#dataview .tv-count,#dataview .tv-pagecount{font-variant-numeric:tabular-nums;white-space:nowrap}
+#dataview .tv-table-scroll{overflow:auto;max-height:62vh;min-width:0;max-width:100%;scrollbar-width:thin;scrollbar-color:var(--tv-muted) var(--tv-bg);border:0;border-radius:0;margin:0;padding:0}
+#dataview .tv-data-table{border-collapse:separate;border-spacing:0;width:100%;margin:0;color:var(--tv-text);font-size:13px;table-layout:auto}
+#dataview .tv-data-table thead{position:sticky;top:0;z-index:1;background:var(--tv-bg)}
+#dataview .tv-data-table th{min-width:135px;padding:11px 13px;background:var(--tv-bg);border:0;border-bottom:1px solid var(--tv-line);border-right:1px solid var(--tv-line);text-align:left;vertical-align:top;white-space:normal}
+#dataview .tv-data-table th:last-child{border-right:0}
+#dataview .tv-th-inner{display:flex;flex-direction:column;gap:7px;align-items:stretch;min-width:110px}
+#dataview .tv-col-name{font-size:12px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+#dataview .tv-col-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-start}
+#dataview .tv-link{min-height:20px;border:0;background:transparent;padding:2px 0;color:var(--tv-primary);font-size:11px;font-weight:600}
+#dataview .tv-link:hover{background:transparent;text-decoration:underline}
+#dataview .tv-remove{color:var(--tv-danger)}
+#dataview .tv-data-table td{border:0;border-bottom:1px solid var(--tv-line);padding:10px 13px;text-align:left;vertical-align:middle;background:var(--tv-card);min-width:120px;max-width:320px;overflow-wrap:anywhere;white-space:normal}
+#dataview .tv-data-table td.tv-numeric{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#dataview .tv-data-table tbody tr:hover td{background:var(--tv-hover)}
+#dataview .tv-data-table tbody tr:last-child td{border-bottom:0}
+#dataview .tv-footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:11px 16px;border-top:1px solid var(--tv-line);background:var(--tv-bg);color:var(--tv-muted);font-size:11px}
+#dataview .tv-dialog{border:1px solid var(--tv-line);border-radius:12px;width:min(400px,calc(100vw - 32px));padding:24px;background:var(--tv-card);color:var(--tv-text);box-shadow:0 6px 20px #0002}
+#dataview .tv-dialog::backdrop{background:#0f172a66}
+#dataview .tv-dialog h2{font-size:17px;margin:0 0 6px}
+#dataview .tv-dialog p{margin:6px 0 12px;font-size:13px;color:var(--tv-muted);overflow-wrap:anywhere}
+#dataview .tv-dialog input{height:36px;padding:7px 10px;border:1px solid var(--tv-line);border-radius:8px;width:100%;color:var(--tv-text);background:var(--tv-card)}
+#dataview .tv-dialog-actions{display:flex;gap:8px;justify-content:flex-end}
+#dataview .tv-dialog-error{color:var(--tv-danger);min-height:0}
+#dataview .tv-dialog-error:empty{display:none}
+#dataview .tv-dialog .tv-danger{background:var(--tv-danger);color:var(--tv-card);border-color:var(--tv-danger)}
+#dataview .tv-dialog .tv-danger:hover{filter:brightness(.94)}
+#dataview .tv-toast{position:fixed;bottom:40px;right:20px;z-index:80;padding:10px 16px;border:1px solid var(--tv-line);border-radius:8px;background:var(--tv-card);color:var(--tv-text);box-shadow:0 4px 16px #0002;max-width:calc(100vw - 40px)}
+#dataview .tv-empty{padding:24px;color:var(--tv-muted);text-align:center}
+@media(max-width:720px){#dataview .tv-editor{padding:8px 4px}#dataview .tv-header{padding:12px;gap:10px}#dataview .tv-heading{gap:8px;flex-basis:100%}#dataview .tv-titleline h1{font-size:16px}#dataview .tv-heading p{display:none}#dataview .tv-header>.tv-primary{margin-left:auto}#dataview .tv-nav{gap:5px}#dataview .tv-nav>.tv-btn{padding:6px}#dataview .tv-toolbar{padding:10px}#dataview .tv-footer{padding:10px}#dataview .tv-table-scroll{max-height:60vh}}
