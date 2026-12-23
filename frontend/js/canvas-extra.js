@@ -5,15 +5,46 @@ const CV_AGG=[["sum","ผลรวม"],["avg","ค่าเฉลี่ย"],["
 const CV_TYPES=[["bar","คอลัมน์"],["hbar","แท่งแนวนอน"],["line","เส้น"],["area","พื้นที่"],["pie","วงกลม"],["doughnut","โดนัท"],["radar","เรดาร์"],["polarArea","โพลาร์"],["card","การ์ดตัวเลข"],["table","ตาราง"]];
 
 /* ตารางทั้งหมด: ไฟล์ปัจจุบัน ไฟล์ที่เคยเปิด และตารางที่เพิ่มใน Model */
-async function cvSources(){
+function cvActiveFile(){
+  return {name:current,rows:raw,model,specs,search:$("search").value,dedupe:$("dedupe").checked,filters};
+}
+async function cvFileRecords(){
   let files=[];try{files=await store("readonly",o=>o.getAll())}catch{}
-  files=[{name:current,rows:raw,model},...files.filter(f=>f.name!==current)];
-  const out=[];
+  return current?[cvActiveFile(),...files.filter(f=>f.name!==current)]:files;
+}
+async function cvSources(records){
+  const files=records||await cvFileRecords(),out=[];
   for(const f of files){
     if(f.rows?.length)out.push({file:f.name,table:"",label:f.name,rows:f.rows,meta:f.model||{}});
-    for(const [t,rows] of Object.entries(f.model?.t||{}))if(rows.length)out.push({file:f.name,table:t,label:`${f.name} › ${t}`,rows});
+    for(const [t,rows] of Object.entries(f.model?.t||{}))if(rows.length)out.push({file:f.name,table:t,label:`${f.name} › ${t}`,rows,meta:{}});
   }
   return out;
+}
+function cvSourceContext(src,files){
+  if(!src)return null;
+  const f=files.find(f=>f.name===src.file),rows=src.table?f?.model?.t?.[src.table]:f?.rows;
+  if(!Array.isArray(rows))return null;
+  const meta=src.table?{}:f.model||{};
+  return {rows,cols:schemaColumns(rows),model:{m:{},...meta},search:src.report?f.search||"":"",dedupe:!!(src.report&&f.dedupe),filters:src.report?f.filters||{}:{}};
+}
+async function cvImportFiles(files){
+  // Import directly into the existing file store, without switching the active Report.
+  const known=new Set((await cvFileRecords()).map(f=>f.name)),added=[],errors=[];
+  function unique(name){let out=name,n=2;while(known.has(out))out=name+" ("+(n++)+")";known.add(out);return out}
+  for(const file of files)try{
+    const buf=await file.arrayBuffer();let wb;
+    if(/\.csv$/i.test(file.name)){let text;try{text=new TextDecoder("utf-8",{fatal:true}).decode(buf)}catch{text=new TextDecoder("windows-874").decode(buf)}wb=XLSX.read(text,{type:"string",raw:true})}
+    else wb=XLSX.read(buf,{cellDates:true,cellNF:true});
+    for(const sheet of wb.SheetNames){
+      const source=wb.Sheets[sheet],rows=XLSX.utils.sheet_to_json(source,{defval:""}).filter(r=>Object.values(r).some(v=>v!==""));
+      for(const row of rows)for(const k in row)if(row[k] instanceof Date){const t=row[k];row[k]=day(t.getFullYear()+"-"+(t.getMonth()+1)+"-"+t.getDate())}
+      if(!rows.length)continue;
+      const name=unique(sheet===wb.SheetNames[0]?file.name:file.name+" ["+sheet+"]"),meta={m:{},c:{},t:{},r:[],h:[],d:[],percentColumns:sheetPercentColumns(source,rows)},names=schemaColumns(rows),y=names.find(c=>columnMetadata(c,rows,meta).dataType==="numeric")||names[0],x=names.find(c=>c!==y)||names[0];
+      const spec={chartId:newChartId(),x,y,agg:recommendedAgg(y,rows,meta),type:"bar",title:""};
+      await store("readwrite",o=>o.put({name,time:Date.now(),rows,model:meta,specs:[spec],kpi:[],search:"",dedupe:false,filters:{}}));added.push(name);
+    }
+  }catch(err){errors.push(file.name)}
+  listRecent();return {added,errors};
 }
 
 function cvAggregate(rows,s){
@@ -36,12 +67,12 @@ function cvAggregate(rows,s){
 }
 
 /* วาดกราฟของตารางที่เลือก คืนค่า Chart (ถ้ามี) */
-async function cvDraw(it,host){
-  const s=it.spec,src=(await cvSources()).find(x=>x.file===s.src.file&&x.table===s.src.table);
+async function cvDraw(it,host,sourceCtx){
+  const s=it.spec,ctx=sourceCtx||cvSourceContext(s.src,await cvFileRecords()),src=ctx?{rows:data(s,ctx),meta:ctx.model}:null;
   if(!host.isConnected)return null;
   host.replaceChildren();
   if(!src){host.textContent="ไม่พบตารางต้นทาง (ไฟล์อาจถูกลบจากรายการ)";return null}
-  const names=schemaColumns(src.rows);
+  const names=ctx.cols;
   if(s.type==="rawtable"){
     const size=s.rows||25,last=Math.max(0,Math.ceil(src.rows.length/size)-1),from=Math.min(s.page||0,last)*size,
       t=el("table"),w=el("div"),row=(a,tag)=>{const tr=el("tr");a.forEach(v=>tr.append(el(tag,{textContent:v})));return tr};
@@ -49,8 +80,8 @@ async function cvDraw(it,host){
     t.append(row(names,"th"),...src.rows.slice(from,from+size).map(r=>row(names.map(c=>r[c]),"td")));
     w.style.cssText="position:absolute;inset:0;overflow:auto";w.append(t);host.append(w);return null;
   }
-  if((s.type!=="card"&&!names.includes(s.x))||(s.agg!=="count"&&!names.includes(s.y))){host.textContent="เลือกคอลัมน์ใหม่ที่แถบด้านบน";return null}
-  const r=cvAggregate(src.rows,s),ratio=isRatioMetric(s,src.rows,src.meta||{}),fmt=v=>ratio?ratioFormat(v):valueFormat(v),
+  if((s.type!=="card"&&!names.includes(s.x))||(s.agg!=="count"&&!names.includes(s.y)&&!ctx.model.m?.[s.y])){host.textContent="เลือกคอลัมน์ใหม่ที่แถบด้านบน";return null}
+  const r=s.type==="card"?{total:calc(src.rows,s,undefined,ctx)}:(()=>{const p=displayData(src.rows,s,ctx);return {points:p.labels.map((k,i)=>[k,p.sets[0]?.data[i]]),more:0}})(),ratio=isRatioMetric(s,ctx.rows,ctx.model),fmt=v=>ratio?ratioFormat(v):valueFormat(v),
     color=s.hex||"#118DFF",font=cvFont(it.ff);
   if(s.type==="card"){
     const d=el("div",{textContent:fmt(r.total)});
