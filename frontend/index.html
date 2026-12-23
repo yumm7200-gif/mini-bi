@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="css/theme.css">
 </head><body>
 <header id="ribbon"><h1><i></i>Mini BI</h1><div id="theme" role="group" aria-label="ธีมสี"><button data-m="auto">Auto</button><button data-m="light">☀ สว่าง</button><button data-m="dark">☾ มืด</button></div><div id="rgroups">
-<div class="bar rgrp" data-cap="Get data"><input type="file" id="file" accept=".csv,.xlsx,.xls" aria-label="เปิดไฟล์ข้อมูล"><button id="demo" class="btn-secondary">ใช้ข้อมูลตัวอย่าง</button>
+<div class="bar rgrp" data-cap="Get data"><input type="file" id="file" accept=".csv,.xlsx,.xls" aria-label="เปิดไฟล์ข้อมูล">
 <button id="dbload" class="btn-secondary">จากฐานข้อมูล</button>
 <select id="sheet" aria-label="ชีต" hidden></select><label><input type="checkbox" id="dedupe"> ลบแถวซ้ำ</label></div>
 <div class="bar rgrp" data-cap="Recent files">ไฟล์ล่าสุด <select id="recent" aria-label="ไฟล์ล่าสุด"></select><button id="forget" class="btn-subtle btn-danger-text">ลบจากรายการ</button><span id="saved" role="status"></span></div>
@@ -21,7 +21,7 @@
 <div class="wdrop"><div class="wbtns"><button id="wimport" class="btn-primary btn-lg">นำเข้าไฟล์</button><button id="wopen" class="btn-secondary btn-lg" aria-expanded="false" disabled>เปิดไฟล์เดิม</button><button id="wdbload" class="btn-secondary btn-lg">จากฐานข้อมูล</button></div>
 <p>หรือลากไฟล์ .csv / .xlsx / .xls มาวางตรงนี้</p></div>
 <div id="wlist" hidden></div><p id="wnone">ยังไม่มีไฟล์ที่เคยเปิด</p><p id="wmsg" role="status"></p>
-<button id="wdemo" class="btn-subtle">ใช้ข้อมูลตัวอย่าง</button></div></section>
+</div></section>
 <div id="app" hidden>
 <nav class="bar" id="tabs"></nav><div id="dataview" hidden></div><div id="modelview" hidden></div><div id="daxview" hidden><div id="query"></div><div id="measures"></div></div><div id="tmdlview" hidden></div><div id="canvasview" hidden></div><div id="report">
 <div id="tools"><button id="exit" class="btn-secondary">ออกจากโหมดพรีเซนต์ (Esc)</button> <button id="reset" class="btn-secondary">จัดวางใหม่</button> <button id="uncross" class="btn-subtle" hidden>ล้างตัวกรองจากการคลิก</button> <button id="lock" class="btn-secondary" aria-pressed="false">ล็อกตำแหน่ง</button> <button id="snap" class="btn-secondary" aria-pressed="false">จัดชิดตาราง</button> <span id="pdfwrap"><button id="pdf" class="btn-secondary" aria-haspopup="true">ส่งออก PDF ▾</button><span id="pdfmenu" hidden><button id="pdfpage" class="btn-subtle">ส่งออก PDF</button><button id="pdfall" class="btn-subtle">ส่งออกกราฟทั้งหมด</button><button id="pdfcrop" class="btn-subtle">ครอปพื้นที่รูป</button></span></span></div>

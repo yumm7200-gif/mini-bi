@@ -56,10 +56,16 @@ module.exports = function auth(app, db) {
     if (!data || name.length > 200) return res.status(400).json({ message: "ข้อมูลไม่ถูกต้อง" });
     const count = await db.query("SELECT count(*)::int AS n FROM app.projects WHERE user_id=$1 AND name<>$2", [req.userId, name]);
     if (count.rows[0].n >= 20) return res.status(400).json({ message: "เก็บได้สูงสุด 20 งาน" });
-    const r = await db.query(
-      `INSERT INTO app.projects AS p(user_id,name,data) VALUES($1,$2,$3)
-       ON CONFLICT(user_id,name) DO UPDATE SET data=EXCLUDED.data, version=p.version+1, updated_at=now() WHERE p.version=$4
-       RETURNING version`, [req.userId, name, JSON.stringify(data), Number(version) || 0]);
+    const expected = Number(version);
+    if (!Number.isSafeInteger(expected) || expected < 0) return res.status(400).json({ message: "เวอร์ชันงานไม่ถูกต้อง" });
+    // A previously saved version must never recreate a deleted project.
+    const r = expected === 0
+      ? await db.query(
+        "INSERT INTO app.projects(user_id,name,data) VALUES($1,$2,$3) ON CONFLICT(user_id,name) DO NOTHING RETURNING version",
+        [req.userId, name, JSON.stringify(data)])
+      : await db.query(
+        "UPDATE app.projects SET data=$3, version=version+1, updated_at=now() WHERE user_id=$1 AND name=$2 AND version=$4 RETURNING version",
+        [req.userId, name, JSON.stringify(data), expected]);
     r.rows.length ? res.json(r.rows[0]) : res.status(409).json({ message: "งานนี้ถูกแก้จากเครื่องอื่น" });
   }));
   app.delete("/api/projects/:name", wrap(async (req, res) => {

@@ -255,7 +255,6 @@ function openSheet(){
     load(rows,sheet===book.SheetNames[0]?bookName:`${bookName} [${sheet}]`);
 }
 $("sheet").onchange=openSheet;
-$("demo").onclick=()=>load([["ม.ค.","กรุงเทพ",120000],["ม.ค.","เชียงใหม่",80000],["ก.พ.","กรุงเทพ",135000],["ก.พ.","เชียงใหม่",92000],["มี.ค.","กรุงเทพ",150000],["มี.ค.","เชียงใหม่",87000]].map(([m,b,s])=>({"เดือน":m,"สาขา":b,"ยอดขาย":s})),"ข้อมูลตัวอย่าง");
 $("dedupe").onchange=$("search").oninput=draw;
 $("clear").onclick=()=>{cross.clear();buildFilters();draw()};
 $("uncross").onclick=()=>{cross.forEach(c=>filters[c]?.set.clear());cross.clear();buildFilters(snapshot());draw()};
