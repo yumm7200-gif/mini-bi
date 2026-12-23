@@ -10,13 +10,12 @@ const put=()=>{clearTimeout(T);if(!dirty||!name)return;dirty=false;cdb("readwrit
 const save=()=>{dirty=true;clearTimeout(T);T=setTimeout(put,400)};
 window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}return cdb("readwrite",o=>o.delete(n)).catch(()=>{})};
 const autoName=s=>s.type==="rawtable"?"ตารางข้อมูล":`${s.agg==="count"?"จำนวนแถว":s.y}${s.type==="card"?"":" ตาม "+s.x}`;
-const cvDefaults=rows=>{const names=Object.keys(rows[0]),y=names.find(c=>rows.slice(0,50).every(r=>r[c]==null||String(r[c]).trim()===""||Number.isFinite(num(r[c])))),x=names.find(c=>c!==y)||names[0];return {x,y:y||x,agg:y?"sum":"count",title:""}};
+const cvDefaults=(rows,meta={})=>{const names=schemaColumns(rows),y=names.find(c=>columnMetadata(c,rows,meta).dataType==="numeric"),x=names.find(c=>c!==y)||names[0];return {x,y:y||x,agg:recommendedAgg(y||x,rows,meta),title:""}};
 function mkChart(c,spec,host){
   let s=spec;
   c.dataset.agg=s.agg;
   if(!cols.includes(s.x)||(!cols.includes(s.y)&&!model.m[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
   try{
-    s={...s,type:validChartType(s)};
     const {labels,sets,actual,mode,warning}=displayData(data(s),s),negative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0));
     c.dataset.displayMode=mode;
     if(warning&&sets.every(g=>g.data.every(v=>v===null))){host.textContent=warning;return null}
@@ -26,7 +25,7 @@ function mkChart(c,spec,host){
     return new Chart(c,{type,data:{labels,datasets:sets.map((g,k)=>{const col=g.name===null?color:PAL[k%12];
         return {label:g.name===null?(s.title||autoName(s)):g.name||"(ว่าง)",data:pie&&negative?g.data.map(()=>null):g.data,...(pie?{backgroundColor:labels.map((_,i)=>PAL[i%12]),borderColor:"#fff"}:{backgroundColor:soft?col+"55":col,borderColor:col,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
       options:{maintainAspectRatio:false,color:"#444",borderColor:"#e1dfdd",onClick:(e,hit)=>{if(P&&hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>{if(P&&c.isConnected&&toggleChartPoint(spec,v)){save();render()} })}},
-        indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),plugins:{legend:{display:pie||sets[0].name!==null},tooltip:percentTooltip(mode,actual)}}});
+        indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),plugins:{legend:{display:pie||sets[0].name!==null},subtitle:{display:!!(seriesWarning(s,data(s))||warning),text:seriesWarning(s,data(s))||warning},tooltip:percentTooltip(mode,actual,s)}}});
   }catch(e){host.textContent="วาดกราฟไม่ได้: "+e.message;return null}
 }
 /* กราฟบนกระดาษ: พื้นหลัง ไฮไลท์แท่ง และรายละเอียดเมื่อชี้ */
@@ -144,12 +143,14 @@ function sync(){
       const col=el("input",{type:"color",value:s.hex||"#118dff"});col.onchange=()=>re("hex",col.value);L("สีกราฟ",col);
       const box=el("span");box.style.display="contents";p.append(box);
       cvSources().then(all=>{const src=all.find(x=>x.file===s.src.file&&x.table===s.src.table);if(!src||!box.isConnected)return;
-        const names=Object.keys(src.rows[0]).map(c=>[c,c]),add=(t,n)=>{const l=el("label",{textContent:t+" "});l.append(n);box.append(l)};
-        add("ตาราง",choose(all.map((x,i)=>[i,x.label]),all.indexOf(src),v=>{const x=all[v];it.spec={...s,...cvDefaults(x.rows),type:s.type,src:{file:x.file,table:x.table}};upd(it);save();sync()}));
-        add("แกน X",choose(names,s.x,v=>re("x",v)));add("ค่า",choose(names,s.y,v=>re("y",v)));add("คำนวณ",choose(CV_AGG,s.agg,v=>re("agg",v)))})}
+        const names=schemaColumns(src.rows).map(c=>[c,c]),add=(t,n)=>{const l=el("label",{textContent:t+" "});l.append(n);box.append(l)};
+        add("ตาราง",choose(all.map((x,i)=>[i,x.label]),all.indexOf(src),v=>{const x=all[v];it.spec={...s,...cvDefaults(x.rows,x.meta),type:s.type,src:{file:x.file,table:x.table}};upd(it);save();sync()}));
+        add("แกน X",choose(names,s.x,v=>re("x",v)));add("ค่า",choose(names,s.y,v=>{changeVisualMetric(s,v,src.rows,src.meta||{});upd(it);save();sync()}));add("คำนวณ",choose(CV_AGG,s.agg,v=>re("agg",v)))})}
     else{
-      L("ชนิด",choose(TYPES.filter(([v])=>!isStack100({type:v})||canStack100(s)).map(([v,n])=>[v,n]),validChartType(s),v=>re("type",v)));
-      if(!isStack100({...s,type:validChartType(s)}))L("แสดงค่าเป็น",choose(displayModes,displayMode({...s,type:validChartType(s)}),v=>re("displayMode",v)));
+      L("ชนิด",choose(TYPES.map(([v,n])=>[v,n]),s.type,v=>re("type",v)));
+      L("แยกตาม",choose([["","ไม่แยก"],...cols.filter(c=>vis(c)||c===s.series).map(c=>[c,c])],s.series||"",v=>re("series",v)));
+      const msg=seriesWarning(s,data(s));if(msg)p.append(el("span",{textContent:msg,role:"status"}));
+      if(!isStack100(s))L("แสดงค่าเป็น",choose(displayModes,displayMode(s),v=>re("displayMode",v)));
     }}
   if(["rect","ellipse","line","arrow"].includes(it.t)){
     if(it.t==="rect"||it.t==="ellipse"){L("พื้น",inp("fill","color"));const nf=el("input",{type:"checkbox",checked:!!it.nofill});nf.onchange=()=>set("nofill",nf.checked);L("ไม่เติมสี",nf)}
@@ -208,7 +209,7 @@ function ui(){
   selChart=el("select",{ariaLabel:"เลือกกราฟจาก Report"});
   const as=el("select",{ariaLabel:"ชนิดกราฟบนแคนวาส"});as.append(el("option",{value:"",textContent:"ชนิดเดิมจาก Report"}),...TYPES.map(([x,n])=>el("option",{value:x,textContent:n})));
   group(ins,"กราฟจาก Report",selChart,as,btn("วางกราฟ",()=>{const s=chartConfigs.get(selChart.value);if(!s)return;const spec=cloneChartConfig(s);delete spec.chartId;delete spec.pos;delete spec.z;delete spec.pointFilter;if(as.value)spec.type=as.value;add({t:"chart",w:560,h:340,spec})}));
-  const newChart=async type=>{const all=await cvSources();if(!all.length)return alert("ยังไม่มีตาราง");const x=all[0];add({t:"chart",w:560,h:340,spec:{...cvDefaults(x.rows),type,src:{file:x.file,table:x.table}}})};
+  const newChart=async type=>{const all=await cvSources();if(!all.length)return alert("ยังไม่มีตาราง");const x=all[0];add({t:"chart",w:560,h:340,spec:{...cvDefaults(x.rows,x.meta),type,src:{file:x.file,table:x.table}}})};
   group(ins,"กราฟใหม่ (เลือกตารางได้)",drop("สร้างกราฟ",CV_TYPES.map(([x,n])=>[n,()=>newChart(x)]),"cvgrid"));
 
   const sz=el("select",{id:"cvsize",ariaLabel:"ขนาดหน้า"});sz.append(...SZ.map((z,i)=>el("option",{value:i,textContent:z[2]})));
