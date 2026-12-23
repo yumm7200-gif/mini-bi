@@ -76,7 +76,8 @@ const icons={
 const railButton=(title,path,onclick)=>el("button",{type:"button",title,ariaLabel:title,innerHTML:railIcon(path),onclick});
 const bar=el("aside",{id:"mbbar",ariaLabel:"บัญชีและงาน"});
 const cloud=railButton("ตรวจสอบการบันทึก",icons.cloud,()=>sync());
-const projects=railButton("งานของฉัน",icons.folder,()=>{closeProfile();mine()});
+window.openMySheets=()=>{closeProfile();return mine()};
+const projects=railButton("งานของฉัน",icons.folder,window.openMySheets);
 const profile=railButton("โปรไฟล์ ("+user+")",icons.user,()=>toggleProfile());
 profile.setAttribute("aria-expanded","false");profile.setAttribute("aria-controls","mbprofile");
 const signout=railButton("ออกจากระบบ",icons.logout,()=>{closeProfile();logout().catch(e=>alert(e.message))});
