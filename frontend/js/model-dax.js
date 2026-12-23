@@ -445,7 +445,23 @@ function mountPane(){
   vb.replaceChildren(...parts);
 }
 $("vtabs").onclick=e=>{const b=e.target.closest("button");if(b){vtab=b.dataset.t;mountPane()}};
-{const b=el("button",{id:"ftog",title:"พับ/ขยายตัวกรอง",textContent:"«",onclick:()=>{const p=$("p-filters");p.classList.toggle("col");b.textContent=p.classList.contains("col")?"»":"«"}});$("p-filters").prepend(b)}
+/* Preserve tool visibility per browser; hiding leaves filters and chart settings intact. */
+(()=>{
+  for(const [id,label] of [["p-filters","Filters"],["p-viz","Visualizations"]]){
+    const pane=$(id),toggle=$(id+"-toggle"),close=$(id+"-close"),key="mini-bi-report-"+id+"-hidden";
+    const update=(show,remember=true)=>{
+      pane.hidden=!show;
+      toggle.setAttribute("aria-expanded",String(show));
+      toggle.setAttribute("aria-pressed",String(show));
+      toggle.title=(show?"ซ่อน ":"เปิด ")+label;
+      if(remember){try{localStorage.setItem(key,show?"0":"1")}catch{}}
+    };
+    let show=true;try{show=localStorage.getItem(key)!=="1"}catch{}
+    update(show,false);
+    toggle.onclick=()=>update(pane.hidden);
+    close.onclick=()=>{update(false);toggle.focus()};
+  }
+})();
 const osDark=matchMedia("(prefers-color-scheme:dark)"),themeSet=()=>document.documentElement.dataset.theme||"auto";
 function chartTheme(){
   if(!window.Chart)return;const dk=themeSet()==="auto"?osDark.matches:themeSet()==="dark";
@@ -462,4 +478,4 @@ $("theme").onclick=e=>{const b=e.target.closest("button");if(b)setTheme(b.datase
 osDark.addEventListener("change",()=>{if(themeSet()==="auto")restyle()});
 [...$("theme").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===themeSet()));chartTheme();
 
-{const p=$("p-viz"),b=el("button",{id:"vtog",title:"พับ/ขยายเครื่องมือวิชวล",textContent:"»",onclick:()=>{const on=p.classList.toggle("col");b.textContent=on?"«":"»";b.setAttribute("aria-expanded",String(!on));dispatchEvent(new Event("resize"))}});p.prepend(b)}
+

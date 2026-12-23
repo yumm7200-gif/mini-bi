@@ -49,12 +49,8 @@ button:hover{background:var(--rail)}
 #theme{position:absolute;top:2px;right:8px;display:flex;z-index:1}
 #theme button{height:24px;padding:0 10px;font-size:12px;border-radius:0;margin-left:-1px}
 #theme button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--card);position:relative}
-#rbody{grid-template-columns:minmax(0,1fr) 240px 260px}
-#rbody:has(#p-filters.col){grid-template-columns:minmax(0,1fr) 38px 260px}
 #panes{display:contents}
 .pane{position:sticky;top:calc(var(--rh) + 8px);max-height:calc(100vh - var(--rh) - 44px);overflow:auto;margin:0}
-#ftog{position:absolute;top:4px;right:6px;border:0;padding:0 8px;background:transparent}
-#p-filters.col>:not(#ftog){display:none}#p-filters.col::before{display:none}
 #vtabs{display:flex;border-bottom:1px solid var(--line)}
 #vtabs button{flex:1;border:0;border-radius:0;background:transparent;padding:8px 2px;font-size:12px}
 #vtabs button[aria-pressed=true]{box-shadow:inset 0 -3px 0 var(--y);font-weight:600}
@@ -67,7 +63,7 @@ button:hover{background:var(--rail)}
 .tg button[aria-pressed=true]{background:var(--rail);border-color:var(--y);box-shadow:inset 0 -3px 0 var(--y)}
 #grid .set{display:none}
 #grid>.card.sel{outline:2px solid var(--y)}.present #grid>.card.sel{outline:0}
-@media (max-width:1000px){#rbody,#rbody:has(#p-filters.col){grid-template-columns:1fr}.pane{position:static;max-height:none}}
+@media (max-width:1000px){#rbody{grid-template-columns:1fr}.pane{position:static;max-height:none}}
 #canvasview .bar{margin:0 0 8px}#cvprops{min-height:30px;align-items:center}#cvprops label{display:inline-flex;gap:4px;align-items:center;color:var(--mute)}
 #cvprops input[type=color]{padding:0;width:30px;height:24px}#cvpages button[aria-pressed=true]{background:var(--accent);color:var(--card)}
 #cvwrap{overflow:auto;padding:12px;background:var(--rail);border:1px solid var(--line)}#cvsizer{position:relative;margin:0 auto}
@@ -134,12 +130,6 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 #pdfwrap{position:relative;display:inline-block}
 #pdfmenu{position:absolute;top:calc(100% + 4px);right:0;z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:2px;margin:0;padding:6px;min-width:190px;background:Canvas;border:1px solid #8884;border-radius:8px;box-shadow:0 8px 24px #0002}
 #pdfmenu button{text-align:left;white-space:nowrap}
-#vtog{position:absolute;top:4px;right:6px;border:0;padding:0 8px;background:transparent}
-#p-viz{position:sticky}
-#p-viz.col>:not(#vtog){display:none}#p-viz.col::before{display:none}
-#rbody:has(#p-viz.col){grid-template-columns:minmax(0,1fr) 240px 38px}
-#rbody:has(#p-filters.col):has(#p-viz.col){grid-template-columns:minmax(0,1fr) 38px 38px}
-@media (max-width:1000px){#rbody,#rbody:has(.pane.col),#rbody:has(#p-filters.col):has(#p-viz.col){grid-template-columns:1fr}#p-viz{position:relative}}
 .tblbox{position:relative;height:260px}#tblcharts .card{margin-top:8px}
 .msheet{max-width:960px;margin:16px auto;padding:20px;border:1px solid #8883;border-radius:12px;box-shadow:0 2px 12px #0001}
 .msheet h3{flex-basis:100%;margin:0;font-size:1rem}
@@ -219,3 +209,27 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 #dataview .tv-toast{position:fixed;bottom:40px;right:20px;z-index:80;padding:10px 16px;border:1px solid var(--tv-line);border-radius:8px;background:var(--tv-card);color:var(--tv-text);box-shadow:0 4px 16px #0002;max-width:calc(100vw - 40px)}
 #dataview .tv-empty{padding:24px;color:var(--tv-muted);text-align:center}
 @media(max-width:720px){#dataview .tv-editor{padding:8px 4px}#dataview .tv-header{padding:12px;gap:10px}#dataview .tv-heading{gap:8px;flex-basis:100%}#dataview .tv-titleline h1{font-size:16px}#dataview .tv-heading p{display:none}#dataview .tv-header>.tv-primary{margin-left:auto}#dataview .tv-nav{gap:5px}#dataview .tv-nav>.tv-btn{padding:6px}#dataview .tv-toolbar{padding:10px}#dataview .tv-footer{padding:10px}#dataview .tv-table-scroll{max-height:60vh}}
+
+/* Report tools: close panels completely and restore from the toolbar. */
+#report #tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#pane-controls{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+#pane-controls .pane-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 10px;min-height:32px;border-radius:7px;white-space:nowrap;font-weight:500}
+#pane-controls .pane-toggle[aria-pressed="true"]{background:var(--rail);border-color:var(--accent);color:var(--ink)}
+#pane-controls .pane-toggle[aria-pressed="false"]{background:var(--card);color:var(--mute);border-color:var(--line)}
+#pane-controls .pane-toggle:hover{color:var(--ink);background:var(--rail)}
+#panes .pane::before{display:none}
+#panes .pane[hidden]{display:none}
+#panes .pane{min-width:0}
+.report-pane-head{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 7px 4px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.report-pane-head h2{font-size:13px;line-height:1.5;font-weight:600;margin:0}
+#panes .pane-close{display:grid;place-items:center;width:32px;height:32px;min-height:32px;flex:0 0 32px;padding:0;border:1px solid transparent;border-radius:5px;color:var(--ink);background:transparent}
+#panes .pane-close svg{width:20px;height:20px}
+#panes .pane-close:hover{background:var(--rail);border-color:var(--line)}
+#rbody{grid-template-columns:minmax(0,1fr)}
+@media(min-width:1001px){
+  #rbody:has(#p-filters:not([hidden])){grid-template-columns:minmax(0,1fr) 240px}
+  #rbody:has(#p-viz:not([hidden])){grid-template-columns:minmax(0,1fr) 260px}
+  #rbody:has(#p-filters:not([hidden])):has(#p-viz:not([hidden])){grid-template-columns:minmax(0,1fr) 240px 260px}
+}
+@media(max-width:600px){#pane-controls{margin-left:0;flex-basis:100%}}
+.present #pane-controls{display:none}
