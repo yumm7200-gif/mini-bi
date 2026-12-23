@@ -37,11 +37,18 @@ module.exports = function auth(app, db) {
     await db.query("DELETE FROM app.sessions WHERE token_hash=$1", [req.tokenHash]); res.json({ ok: true });
   }));
   app.get("/api/projects", wrap(async (req, res) => {
-    const r = await db.query("SELECT name,version,updated_at FROM app.projects WHERE user_id=$1 ORDER BY updated_at DESC", [req.userId]);
+    const r = await db.query("SELECT name,version,updated_at,pinned FROM app.projects WHERE user_id=$1 ORDER BY pinned DESC,updated_at DESC", [req.userId]);
     res.json({ projects: r.rows });
   }));
   app.get("/api/projects/:name", wrap(async (req, res) => {
     const { rows: [p] } = await db.query("SELECT data,version FROM app.projects WHERE user_id=$1 AND name=$2", [req.userId, req.params.name]);
+    p ? res.json(p) : res.status(404).json({ message: "ไม่พบงาน" });
+  }));
+  app.put("/api/projects/:name/pin", small, wrap(async (req, res) => {
+    if (typeof req.body?.pinned !== "boolean") return res.status(400).json({ message: "สถานะปักหมุดไม่ถูกต้อง" });
+    const { rows: [p] } = await db.query(
+      "UPDATE app.projects SET pinned=$3 WHERE user_id=$1 AND name=$2 RETURNING name,pinned",
+      [req.userId, req.params.name, req.body.pinned]);
     p ? res.json(p) : res.status(404).json({ message: "ไม่พบงาน" });
   }));
   app.put("/api/projects/:name", express.json({ limit: "8mb" }), wrap(async (req, res) => {

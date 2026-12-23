@@ -21,21 +21,20 @@ async function push(){
     catch(e){ok=false;problem=name+": "+e.message+(e.status===409?" (เปิดจาก งานของฉัน)":"")}}
   state.textContent=ok?"☁ บันทึกแล้ว":"☁ "+problem;return ok}
 const sync=()=>busy||=(token()?push():Promise.resolve(false)).catch(e=>{state.textContent="☁ "+e.message;return false}).finally(()=>busy=null);
-async function open_(name){
-  const p=await call("/api/projects/"+encodeURIComponent(name));clearTimeout(timer);current="";
-  await idb("files","readwrite",o=>o.put(p.data.file));
-  await idb("canvas","readwrite",o=>p.data.canvas?o.put(p.data.canvas):o.delete(name));
-  setMeta(name,{v:p.version});LS.setItem("mini-bi-last",name);location.assign("/report")}
-const box=(title,...kids)=>{document.getElementById("mbbox")?.remove();const o=el("div",{id:"mbbox"}),c=el("div",{className:"wcard"});
-  o.style.cssText="position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:var(--bg);overflow:auto";c.append(el("h2",{textContent:title}),...kids);o.append(c);document.body.append(o);return o};
 function gate(){location.replace("/login.html")}
+let navigating=false;
 async function mine(){
-  try{await sync();const {projects}=await call("/api/projects");
-    const o=box("งานของฉัน",...(projects.length?projects.map(x=>{const r=el("div",{className:"wbtns"});
-      r.append(el("button",{className:"btn-secondary",textContent:x.name+" · "+new Date(x.updated_at).toLocaleString("th-TH"),onclick:()=>open_(x.name).catch(e=>alert(e.message))}),
-        el("button",{className:"btn-subtle",textContent:"ลบ",onclick:async()=>{if(confirm(`ลบ "${x.name}" ออกจากคลาวด์?`)){await call("/api/projects/"+encodeURIComponent(x.name),"DELETE");await idb("files","readwrite",o=>o.delete(x.name));await idb("canvas","readwrite",o=>o.delete(x.name));if(x.name===current){clearTimeout(timer);current="";LS.removeItem("mini-bi-last");location.reload();return}mine()}}}));return r}):[el("p",{textContent:"ยังไม่มีงานที่บันทึก"})]),
-      el("button",{className:"btn-primary",textContent:"ปิด",onclick:()=>o.remove()}))}
-  catch(e){alert(e.message)}}
+  if(navigating)return;
+  navigating=true;
+  try{
+    if(current){clearTimeout(timer);await save()}
+    // Wait for an earlier in-flight sync, then flush the latest local data.
+    if(busy)await busy;
+    if(!await sync()&&!confirm("บางงานยังบันทึกขึ้นคลาวด์ไม่สำเร็จ ต้องการเปิดงานของฉันต่อหรือไม่?"))return;
+    location.assign("/mysheet");
+  }catch(e){alert(e.message)}
+  finally{navigating=false}
+}
 async function logout(){
   if(current){clearTimeout(timer);await save()}
   if(!await sync()&&!confirm("มีงานที่ยังไม่ขึ้นคลาวด์ ถ้าออกจากระบบจะหายจากเครื่องนี้ ยืนยันหรือไม่"))return;
