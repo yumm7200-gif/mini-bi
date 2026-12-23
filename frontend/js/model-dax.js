@@ -86,6 +86,7 @@ function refresh(){
   const keep=snapshot();cols=Object.keys(raw[0]);applyCols();
   specs=specs.filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
   if(!specs.length)specs.push({x:cols[0],y:cols[0],agg:"count",type:"bar"});
+  reconcileChartConfigs();
   kpi=kpi.filter(c=>cols.includes(c));
   buildFilters(keep);queueSave();
 }
@@ -415,17 +416,21 @@ function refLines(s,sets,labels){
   if(s.avg){const v=sets[0].data.filter(x=>typeof x==="number");if(v.length)ref("ค่าเฉลี่ยของจุดกราฟ"+(sets[0].name===null?"":": "+(sets[0].name||"(ว่าง)")),sumFinite(v)/v.length,"#E66C37")}
   const target=s[targetKey(s)];if(target!=null&&target!==""&&Number.isFinite(+target))ref("เป้าหมาย",+target,"#D64550");
   return out}
-let sel=0,vtab="build";
-const pick=i=>{if(sel!==i){sel=i;mountPane()}};
+let vtab="build";
+const pick=id=>{if(chartViews.has(id)&&chartConfigs.has(id)&&selectedChartId!==id){selectedChartId=id;mountPane()}};
+const visualHeading=(s,c)=>(s.title||c._name.placeholder||s.y||"กราฟ");
+function updateVisualHeading(s,c){const heading=$("vbody").querySelector(".visual-target-title");if(heading)heading.textContent=visualHeading(s,c)}
 function mountPane(){
-  const cards=[...$("grid").children];if(!cards.length){renderChartSummary(null);return}
-  if(sel>=cards.length)sel=0;
-  cards.forEach((c,i)=>c.classList.toggle("sel",i===sel));
-  const c=cards[sel],s=specs[sel],set=c._set,ts=set.querySelector("[data-k=type] select"),parts=[],vb=$("vbody");
+  if(!chartViews.size){renderChartSummary(null);$("vbody").replaceChildren();return}
+  if(!chartViews.has(selectedChartId))selectedChartId=specs.find(s=>chartViews.has(s.chartId))?.chartId??null;
+  for(const [id,v] of chartViews)v.card.classList.toggle("sel",id===selectedChartId);
+  const view=chartViews.get(selectedChartId);if(!view)return;
+  const c=view.card,s=chartConfigs.get(selectedChartId),set=c._set,ts=set.querySelector("[data-k=type] select"),parts=[],vb=$("vbody");
+  const active=()=>isActiveChart(c,s),target=el("div",{className:"visual-target"});target.append(el("span",{textContent:"กำลังแก้ไขกราฟ"}),el("strong",{className:"visual-target-title",textContent:visualHeading(s,c)}));parts.push(target);
   renderChartSummary(c._summary?.());
   vb.dataset.tab=vtab;[...$("vtabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===vtab));
   const fld=(txt,node)=>{const l=el("label",{textContent:txt});l.append(node);return l};
-  const repaint=()=>ts.dispatchEvent(new Event("change"));
+  const repaint=()=>{if(active())ts.dispatchEvent(new Event("change"))};
   const percent=isStack100(s),mode=displayMode(s);
   const unitBox=el("div",{className:"visual-display"}),unitLabel=el("label",{textContent:"แสดงค่าเป็น"}),unitSelect=el("select",{ariaLabel:"แสดงค่าเป็น"});
   unitSelect.append(...(percent?[["stack100","สัดส่วนภายในแต่ละกลุ่ม (100%)"]]:displayModes).map(([value,textContent])=>el("option",{value,textContent})));
@@ -433,7 +438,7 @@ function mountPane(){
   const unitHint=el("p",{className:"visual-display-hint"}),updateHint=()=>{
     const v=unitSelect.value;unitHint.textContent=v==="stack100"?"กราฟซ้อน 100% คำนวณภายในแต่ละแกน":v==="total"?"เทียบผลรวมของค่าที่กราฟแสดงหลังกรอง":v==="max"?"เทียบค่าสูงสุดของค่าที่กราฟแสดงหลังกรอง":"แสดงค่าจากการคำนวณโดยตรง";
   };
-  unitSelect.onchange=()=>{c._display(unitSelect.value);updateHint();mountPane()};
+  unitSelect.onchange=()=>{if(!active())return;c._display(unitSelect.value);updateHint();mountPane()};
   updateHint();unitLabel.append(unitSelect);unitBox.append(unitLabel,unitHint);parts.push(unitBox);
   // Make sorting visible even when Format or Analytics is selected.
   const sorting=el("div",{className:"visual-sort"}),sortTitle=el("div",{className:"visual-sort-title",textContent:"เรียงลำดับกราฟ"}),sortButtons=el("div",{className:"visual-sort-options"});
@@ -441,28 +446,28 @@ function mountPane(){
   const options=[["valueAsc","↑ น้อยไปมาก","เรียงตามค่าที่คำนวณจากน้อยไปมาก"],["value","↓ มากไปน้อย","เรียงตามค่าที่คำนวณจากมากไปน้อย"],["x","ตามแกน","เรียงตามชื่อหรือวันที่ของแกน"],["none","ตามข้อมูล","เรียงตามลำดับที่พบในข้อมูล"]];
   const updateSort=()=>[...sortButtons.children].forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.sort===(s.sort||"x"))));
   for(const [value,label,help] of options){
-    const b=el("button",{type:"button",className:"btn-secondary",textContent:label,title:help,onclick:()=>{c._sort(value);updateSort()}});
+    const b=el("button",{type:"button",className:"btn-secondary",textContent:label,title:help,onclick:()=>{if(!active())return;c._sort(value);updateSort()}});
     b.dataset.sort=value;sortButtons.append(b);
   }
   updateSort();sorting.append(sortTitle,sortButtons);parts.push(sorting);
   if(vtab==="build"){
     const tg=el("div",{className:"tg"});
     const allow100=canStack100(s);
-    TYPES.forEach(([v,n,d])=>{const locked=isStack100({type:v})&&!allow100,b=el("button",{title:locked?n+" — เลือกแยกตามก่อน":n,innerHTML:icon(d),disabled:locked,onclick:()=>{if(locked)return;ts.value=v;repaint();mountPane()}});b.setAttribute("aria-label",locked?n+" (ต้องเลือกแยกตามก่อน)":n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
+    TYPES.forEach(([v,n,d])=>{const locked=isStack100({type:v})&&!allow100,b=el("button",{title:locked?n+" — เลือกแยกตามก่อน":n,innerHTML:icon(d),disabled:locked,onclick:()=>{if(locked||!active())return;ts.value=v;repaint()}});b.setAttribute("aria-label",locked?n+" (ต้องเลือกแยกตามก่อน)":n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
     for(const o of ts.options)o.disabled=isStack100({type:o.value})&&!allow100;
     parts.push(tg);
     if(!allow100)parts.push(el("p",{className:"visual-display-hint",textContent:"กราฟซ้อน 100%: เลือกแยกตามคอลัมน์ที่ต่างจากแกนและมีอย่างน้อย 2 กลุ่ม"}));
   }
   if(vtab==="format"){
-    const ti=el("input",{value:s.title||"",placeholder:c._name.placeholder,oninput:()=>{c._name.value=ti.value;c._name.dispatchEvent(new Event("input"))}});
+    const ti=el("input",{value:s.title||"",placeholder:c._name.placeholder,oninput:()=>{if(!active())return;c._name.value=ti.value;c._name.dispatchEvent(new Event("input"))}});
     parts.push(fld("หัวข้อ",ti));
   }
   parts.push(set);
   if(vtab==="analytics"){
     if(!REFT.includes(s.type))parts.push(el("p",{textContent:"ใช้ได้กับคอลัมน์ คอลัมน์ซ้อน เส้น และพื้นที่"}));
     else{
-      const cb=el("input",{type:"checkbox",checked:!!s.avg,onchange:()=>{s.avg=cb.checked;repaint()}}),lb=el("label");lb.append(cb," เส้นค่าเฉลี่ย");
-      const key=targetKey(s),tn=el("input",{type:"number",value:s[key]??"",placeholder:"ค่าเป้าหมาย",oninput:()=>{s[key]=tn.value;repaint()}});
+      const cb=el("input",{type:"checkbox",checked:!!s.avg,onchange:()=>{if(!active())return;s.avg=cb.checked;repaint()}}),lb=el("label");lb.append(cb," เส้นค่าเฉลี่ย");
+      const key=targetKey(s),tn=el("input",{type:"number",value:s[key]??"",placeholder:"ค่าเป้าหมาย",oninput:()=>{if(!active())return;s[key]=tn.value;repaint()}});
       parts.push(lb,fld(mode==="actual"?"เส้นเป้าหมาย":"เส้นเป้าหมาย (%)",tn));
     }
   }

@@ -116,7 +116,7 @@ function layers(){const p=$("cvlayers");if(!p)return;p.hidden=!LY||P;if(p.hidden
 function sync(){
   layers();
   if(!selChart)return;
-  selChart.replaceChildren(...specs.map((s,i)=>el("option",{value:i,textContent:s.title||autoName(s)})));
+  const priorChart=selChart.value;selChart.replaceChildren(...specs.map(s=>el("option",{value:s.chartId,textContent:s.title||autoName(s)})));if(chartConfigs.has(priorChart))selChart.value=priorChart;else if(chartConfigs.has(selectedChartId))selChart.value=selectedChartId;
   $("cvsize").value=SZ.findIndex(z=>z[0]===cv.size[0]&&z[1]===cv.size[1]);$("cvbg").value=cv.bg;$("cvclr").hidden=!cross.size;
   const q=$("cvpages");q.replaceChildren("หน้า ",...cv.pages.map((_,i)=>{const b=btn(i+1,()=>go(i));b.setAttribute("aria-pressed",i===cv.cur);return b}),
     btn("+",()=>{cv.pages.push({items:[]});go(cv.pages.length-1)}));
@@ -206,7 +206,7 @@ function ui(){
 
   selChart=el("select",{ariaLabel:"เลือกกราฟจาก Report"});
   const as=el("select",{ariaLabel:"ชนิดกราฟบนแคนวาส"});as.append(el("option",{value:"",textContent:"ชนิดเดิมจาก Report"}),...TYPES.map(([x,n])=>el("option",{value:x,textContent:n})));
-  group(ins,"กราฟจาก Report",selChart,as,btn("วางกราฟ",()=>{const s=specs[selChart.value];if(!s)return;const spec=JSON.parse(JSON.stringify(s,(k,x)=>k==="pos"?undefined:x));if(as.value)spec.type=as.value;add({t:"chart",w:560,h:340,spec})}));
+  group(ins,"กราฟจาก Report",selChart,as,btn("วางกราฟ",()=>{const s=chartConfigs.get(selChart.value);if(!s)return;const spec=cloneChartConfig(s);delete spec.chartId;delete spec.pos;delete spec.z;if(as.value)spec.type=as.value;add({t:"chart",w:560,h:340,spec})}));
   const newChart=async type=>{const all=await cvSources();if(!all.length)return alert("ยังไม่มีตาราง");const x=all[0];add({t:"chart",w:560,h:340,spec:{...cvDefaults(x.rows),type,src:{file:x.file,table:x.table}}})};
   group(ins,"กราฟใหม่ (เลือกตารางได้)",drop("สร้างกราฟ",CV_TYPES.map(([x,n])=>[n,()=>newChart(x)]),"cvgrid"));
 

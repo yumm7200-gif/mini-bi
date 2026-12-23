@@ -3,8 +3,9 @@ const core=fs.readFileSync(__dirname+'/../frontend/js/core.js','utf8'),md=fs.rea
 const slice=(s,start,end)=>s.slice(s.indexOf(start),s.indexOf(end,s.indexOf(start)));
 const ctx=vm.createContext({assert,console});
 vm.runInContext([
-'let raw=[],cols=[],filters={},cross=new Map();const elements={dedupe:{checked:false},search:{value:""}};const $=id=>elements[id];let draws=0;function draw(){draws++}',
-slice(core,'const blank=','function suggest()'),
+'let raw=[],cols=[],filters={},cross=new Map(),specs=[];const elements={dedupe:{checked:false},search:{value:""}};const $=id=>elements[id];let draws=0;function draw(){draws++}',
+slice(core,'/* Stable, independent chart configs','const blank='),
+ slice(core,'const blank=','function suggest()'),
 slice(core,'const base=','const presenting='),
 slice(md,'let model=','function applyCols()'),
 slice(md,'const HB=','function refLines('),
@@ -80,6 +81,18 @@ model.m.CostRatio="DIVIDE(SUM([Cost]),SUM([Sales]))";const daxK=summarize({...co
 filters.Cat={set:new Set(["MISSING"]),min:"",max:""};check(summarize(cost).map(x=>x.value),[0,null,null,null]);filters={};
 let hidden=displayData(data(),cost);hidden.sets=hidden.sets.map(g=>({...g,data:g.data.map(()=>null)}));check(chartSummary(data(),cost,hidden).map(x=>x.value),[3,390,null,null]);
 raw=[{Cat:"A",Cost:0},{Cat:"B",Cost:-10}];cols=["Cat","Cost"];check(summarize(cost).map(x=>x.value),[2,-10,-10,0]);
+
+
+const repeated={x:"Cat",y:"Sales",agg:"sum",pos:{x:1,y:2},extras:{style:{color:"blue"}}};
+specs=[repeated,repeated,{x:"Cat",y:"Cost",agg:"sum",chartId:"duplicate"},{x:"Cat",y:"Sales",agg:"avg",chartId:"duplicate"}];selectedChartId="duplicate";reconcileChartConfigs();
+check(chartConfigs.size,4);check(new Set(specs.map(s=>s.chartId)).size,4);check(specs[0]===specs[1],false);check(specs[0].extras===specs[1].extras,false);check(selectedChartId,"duplicate");
+specs[1].extras.style.color="red";check(specs[0].extras.style.color,"blue");
+const originalId=specs[0].chartId,copy=newReportConfig(specs[0]);check(copy.chartId!==originalId,true);check(copy.pos,undefined);check(copy.extras===specs[0].extras,false);copy.extras.style.color="green";check(specs[0].extras.style.color,"blue");
+specs.push(copy);selectedChartId=copy.chartId;reconcileChartConfigs();check(selectedChartId,copy.chartId);check(chartConfigs.get(copy.chartId)===copy,true);
+const dummy={};chartViews.set(copy.chartId,{card:dummy,config:copy});check(isActiveChart(dummy,copy),true);selectedChartId=originalId;check(isActiveChart(dummy,copy),false);check(isCurrentChart(dummy,copy),true);
+const prev=JSON.stringify(specs);cross.set("Cat",["A"]);cross.clear();check(JSON.stringify(specs),prev);
+const idx=specs.findIndex(s=>s.chartId===copy.chartId);specs.splice(idx,1);reconcileChartConfigs();check(chartConfigs.has(copy.chartId),false);check(isCurrentChart(dummy,copy),false);check(selectedChartId,originalId);
+const stable=specs.map(s=>s.chartId);reconcileChartConfigs();check(specs.map(s=>s.chartId),stable);
 
 console.log("PASS",tests,"assertions");
 `].join('\n'),ctx);

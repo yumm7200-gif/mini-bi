@@ -1,6 +1,43 @@
 const $=id=>document.getElementById(id);
 const el=(t,p={})=>Object.assign(document.createElement(t),p);
 let book,bookName,cross=new Map(),kpi=[],current="",timer,raw=[],cols=[],specs=[],charts=[],filters={};
+/* Stable, independent chart configs. The specs array remains the persisted order;
+   lookup and selection always use IDs, never a card's array index. */
+const chartConfigs=new Map(),chartViews=new Map();
+let selectedChartId=null,chartSeq=0;
+const cloneChartConfig=spec=>JSON.parse(JSON.stringify(spec));
+function newChartId(){return typeof globalThis.crypto?.randomUUID==="function"?globalThis.crypto.randomUUID():"chart-"+Date.now().toString(36)+"-"+(++chartSeq)}
+function reconcileChartConfigs(){
+  chartConfigs.clear();const objects=new Set();
+  specs=specs.map(spec=>{
+    if(objects.has(spec))spec=cloneChartConfig(spec);
+    objects.add(spec);
+    if(typeof spec.chartId!=="string"||!spec.chartId||chartConfigs.has(spec.chartId)){
+      do{spec.chartId=newChartId()}while(chartConfigs.has(spec.chartId));
+    }
+    chartConfigs.set(spec.chartId,spec);return spec;
+  });
+  if(!chartConfigs.has(selectedChartId))selectedChartId=specs[0]?.chartId??null;
+}
+function newReportConfig(template){
+  const spec=cloneChartConfig(template);
+  delete spec.title;delete spec.pos;delete spec.z;delete spec.chartId;
+  do{spec.chartId=newChartId()}while(chartConfigs.has(spec.chartId));
+  return spec;
+}
+const isCurrentChart=(card,s)=>chartConfigs.get(s.chartId)===s&&chartViews.get(s.chartId)?.card===card;
+const isActiveChart=(card,s)=>isCurrentChart(card,s)&&selectedChartId===s.chartId;
+function addReportChart(template=chartConfigs.get(selectedChartId)||specs.at(-1)){
+  if(!template)return;
+  const spec=newReportConfig(template);specs.push(spec);selectedChartId=spec.chartId;draw();
+  const card=chartViews.get(spec.chartId)?.card;
+  if(card){card.scrollIntoView({block:"nearest"});card.focus({preventScroll:true})}
+}
+function removeReportChart(id){
+  const i=specs.findIndex(s=>s.chartId===id);if(i<0||specs.length<=1)return;
+  specs.splice(i,1);if(selectedChartId===id)selectedChartId=specs[Math.min(i,specs.length-1)].chartId;
+  draw();
+}
 const blank=v=>v==null||(typeof v==="string"&&v.trim()==="");
 const cellKey=v=>blank(v)?"":String(v);
 // Compensated sum reduces rounding loss when adding values of very different sizes.
@@ -50,7 +87,7 @@ function suggest(){
 function showSuggest(){
   const list=suggest(),name={line:"เส้น",hbar:"แท่งแนวนอน",doughnut:"โดนัท",bar:"แท่ง"};
   $("ideas").replaceChildren(...list.map(p=>el("button",{textContent:`+ ${p.agg==="count"?"จำนวนแถว":(p.agg==="avg"?"ค่าเฉลี่ย ":"ผลรวม ")+p.y} ตาม ${p.x} (${name[p.type]})`,
-    onclick:()=>{specs.push({...p});draw();$("grid").lastElementChild.scrollIntoView()}})));
+    onclick:()=>addReportChart(p)})));
   if(!list.length)$("ideas").textContent="ยังไม่พบคอลัมน์ที่เหมาะจะแนะนำ";
 }
 const db=new Promise((ok,no)=>{const q=indexedDB.open("mini-bi",2);q.onupgradeneeded=()=>{const d=q.result;for(const n of["files","canvas"])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:"name"})};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
@@ -64,7 +101,7 @@ async function listRecent(){
   }catch{$("saved").textContent="เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้"}
 }
 async function save(){
-  const rec={name:current,time:Date.now(),rows:raw,model,specs,kpi,cross:[...cross],search:$("search").value,dedupe:$("dedupe").checked,
+  const rec={name:current,time:Date.now(),rows:raw,model,specs,selectedChartId,kpi,cross:[...cross],search:$("search").value,dedupe:$("dedupe").checked,
     filters:Object.fromEntries(Object.entries(filters).map(([c,f])=>[c,{set:[...f.set],min:f.min,max:f.max}]))};
   try{await store("readwrite",o=>o.put(rec));$("saved").textContent="บันทึกแล้ว "+new Date().toLocaleTimeString("th-TH");listRecent()}
   catch{$("saved").textContent="บันทึกไม่สำเร็จ"}
@@ -83,7 +120,7 @@ async function load(rows,name){
     if(cols.includes(key)&&Array.isArray(values)&&values.length)cross.set(key,values.map(cellKey));
     if(!Array.isArray(entry)&&old?.filters?.[key])old.filters[key].set=[];
   }
-  specs=(old?.specs||[]).filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
+  specs=(old?.specs||[]).filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y])).map(cloneChartConfig);
   const n=numeric(),text=cols.find(c=>!n.includes(c))||cols[0];
   
   if(!specs.length)specs.push(...suggest().slice(0,1));
@@ -91,7 +128,7 @@ async function load(rows,name){
   $("dedupe").checked=!!old?.dedupe;
   // Retain legacy KPI preferences for old project files; report summaries follow the selected chart now.
   kpi=Array.isArray(old?.kpi)?old.kpi.filter(c=>cols.includes(c)):[];
-  sel=0;
+  selectedChartId=old?.selectedChartId??null;reconcileChartConfigs();
   $("app").hidden=false;buildFilters(old);draw();showSuggest();
   try{localStorage.setItem("mini-bi-last",name)}catch{}
   const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
@@ -302,29 +339,35 @@ function crossFilter(s,label){
   draw();
 }
 function draw(){
+  reconcileChartConfigs();
   const d=data(),fmt=v=>v.toLocaleString("th-TH",{maximumFractionDigits:2});
   $("found").textContent=`พบ ${fmt(d.length)} จาก ${fmt(base().length)} แถว`+($("dedupe").checked?` (หลังลบซ้ำ จากเดิม ${fmt(raw.length)})`:"");
 
-  ro.disconnect();charts.forEach(c=>c.destroy());charts=[];$("grid").replaceChildren();
+  ro.disconnect();charts.forEach(c=>c.destroy());charts=[];chartViews.clear();$("grid").replaceChildren();
   specs.forEach((s,i)=>{
     const card=el("div",{className:"card",tabIndex:0}),head=el("div",{className:"head"}),set=el("div",{className:"set"}),box=el("div",{className:"box"}),cv=el("canvas"),name=el("input",{className:"title",ariaLabel:"ชื่อกราฟ",value:s.title||""}),warn=el("div",{role:"status"}),grip=el("span",{className:"grip",textContent:"⠿",title:"ลากเพื่อย้าย"});
+    card.dataset.chartId=s.chartId;
     head.append(grip,name);
-    if(specs.length>1)head.append(el("button",{textContent:"ลบ",className:"btn-subtle btn-danger-text",onclick:()=>{specs.splice(i,1);draw()}}));
+    if(specs.length>1)head.append(el("button",{textContent:"ลบ",className:"btn-subtle btn-danger-text",onclick:()=>removeReportChart(s.chartId)}));
     let chart,stackAdjusted=false;
     const repairStack=()=>{const valid=validChartType(s);if(valid!==s.type){s.type=valid;stackAdjusted=true;const ts=set.querySelector("[data-k=type] select");if(ts)ts.value=valid}};
     repairStack();
-    const paint=()=>{
+    const paint=(remember=true)=>{
       repairStack();
-      if(mostly(s.x,day))s.bucket=s.bucket||"day";else delete s.bucket;
+      const dateAxis=mostly(s.x,day),bucketField=set.querySelector("[data-k=bucket]"),bucketSelect=set.querySelector("[data-k=bucket] select");
+      if(dateAxis)s.bucket=s.bucket||"day";else delete s.bucket;
+      if(bucketField)bucketField.hidden=!dateAxis;
+      if(bucketSelect)bucketSelect.value=s.bucket||"day";
       const aggSelect=set.querySelector("[data-k=agg] select");aggSelect.disabled=!!model.m[s.y];aggSelect.title=aggSelect.disabled?"เมชเชอร์ใช้สูตร DAX ของตัวเอง":"";
       const auto=model.m[s.y]?`${s.y} ตาม ${s.x}`:`${s.agg==="count"?"จำนวนแถว":({avg:"ค่าเฉลี่ย ",countd:"นับไม่ซ้ำ ",sum:"ผลรวม ",min:"ต่ำสุด ",max:"สูงสุด "})[s.agg]+s.y} ตาม ${s.x}`;
       name.placeholder=model.m[s.y]?`${s.y} ตาม ${s.x}`:auto;card.setAttribute("role","group");card.setAttribute("aria-label",s.title||auto);
       if(chart)chart.destroy();
-      queueSave();
+      if(remember)queueSave();
       const {labels,sets,actual,mode,warning}=displayData(d,s),hasNegative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0)),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
       const plottedSets=pie&&hasNegative?sets.map(g=>({...g,data:g.data.map(()=>null)})):sets;
       let summaryCache;card._summary=()=>summaryCache??=(chartSummary(d,s,{labels,sets:plottedSets,mode}));
-      if(i===sel)renderChartSummary(card._summary());
+      if(s.chartId===selectedChartId){renderChartSummary(card._summary());updateVisualHeading(s,card)}
+      card._singleSeries=sets[0]?.name===null;
       const type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
       const palette=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
       warn.textContent=!model.m[s.y]&&!["count","countd"].includes(s.agg)&&!numeric().includes(s.y)?`"${s.y}" ไม่ใช่คอลัมน์ตัวเลข ให้เปลี่ยนคอลัมน์ค่า หรือใช้จำนวนแถว`:"";
@@ -341,13 +384,13 @@ function draw(){
       if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
       chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:plottedSets.map((g,k)=>{const c=g.name===null?color:palette[k];
           return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
-        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>crossFilter(s,v))}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),
+        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index],axis=s.x,period=s.bucket,project=current;if(v!==undefined)setTimeout(()=>{if(current===project&&isCurrentChart(card,s)&&s.x===axis&&s.bucket===period)crossFilter({x:axis,bucket:period},v)})}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),
           plugins:{legend:{display:pie||sets[0].name!==null},tooltip:percentTooltip(mode,actual)}}});
     };
     const field=(text,key,list)=>{
       const l=el("label",{textContent:text}),q=el("select");
-      q.append(...list.filter(([v])=>vis(v)||v===s[key]).map(([v,t])=>el("option",{value:v,textContent:t})));
-      q.value=s[key]||list[0][0];q.onchange=()=>{s[key]=q.value;if(key==="x"){delete s.bucket;draw();queueSave()}else{paint();if(key==="series")mountPane()}};
+      q.append(...list.filter(([v])=>!["x","y","series"].includes(key)||vis(v)||v===s[key]).map(([v,t])=>el("option",{value:v,textContent:t})));
+      q.value=s[key]||list[0][0];q.onchange=()=>{if(!isActiveChart(card,s))return;const changed=s[key]!==q.value;s[key]=q.value;if(key==="x"&&changed)delete s.bucket;paint();if(changed&&["x","series","type"].includes(key))mountPane()};
       l.dataset.k=key;l.append(q);set.append(l);
     };
     const same=a=>a.map(c=>[c,c]);
@@ -358,17 +401,21 @@ function draw(){
       q.replaceChildren(grp("ตัวเลขที่รวมได้",m),grp("คอลัมน์อื่นๆ",cols.filter(c=>!m.includes(c))),grp("เมชเชอร์ (DAX)",Object.keys(model.m)));q.value=s.y;}
     field("คำนวณ","agg",[["sum","ผลรวม"],["avg","ค่าเฉลี่ย"],["count","จำนวนแถว"],["countd","นับไม่ซ้ำ"],["min","ต่ำสุด"],["max","สูงสุด"]]);
     field("แยกตาม","series",[["","ไม่แยก"],...same(cols)]);
-    if(mostly(s.x,day))field("ช่วงเวลา","bucket",[["day","วัน"],["month","เดือน"],["quarter","ไตรมาส"],["year","ปี"]]);
+    field("ช่วงเวลา","bucket",[["day","วัน"],["month","เดือน"],["quarter","ไตรมาส"],["year","ปี"]]);
     s.sort=s.sort||"x";
     field("ชนิดกราฟ","type",TYPES.map(([v,n])=>[v,n]));
     s.color=s.color||"green";
     field("สี","color",[["green","เขียว"],["blue","น้ำเงิน"],["purple","ม่วง"],["orange","ส้ม"]]);
-    name.oninput=()=>{s.title=name.value;card.setAttribute("aria-label",s.title||name.placeholder);if(!s.series){chart.data.datasets[0].label=name.value||name.placeholder;chart.update()}queueSave()};
-    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;card._display=mode=>{if(!displayModes.some(([v])=>v===mode)||isStack100(s)||s.displayMode===mode)return;s.displayMode=mode;paint()};card._sort=value=>{if(!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};card.addEventListener("pointerdown",()=>pick(i));card.addEventListener("focusin",()=>pick(i));
+    name.oninput=()=>{if(!isCurrentChart(card,s))return;s.title=name.value;card.setAttribute("aria-label",s.title||name.placeholder);if(card._singleSeries&&chart?.data.datasets[0]){chart.data.datasets[0].label=name.value||name.placeholder;chart.update()}if(isActiveChart(card,s))updateVisualHeading(s,card);queueSave()};
+    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;
+    chartViews.set(s.chartId,{card,config:s,paint});
+    card._display=mode=>{if(!isActiveChart(card,s)||!displayModes.some(([v])=>v===mode)||isStack100(s)||s.displayMode===mode)return;s.displayMode=mode;paint()};
+    card._sort=value=>{if(!isActiveChart(card,s)||!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};
+    card.addEventListener("pointerdown",()=>pick(s.chartId));card.addEventListener("focusin",()=>pick(s.chartId));
     if(presenting())place(card,grip,s,i);
-    paint();
+    paint(false);
   });
-  fit();
+  fit();queueSave();
   $("uncross").hidden=!cross.size;mountPane();
   const tr=(cells,t)=>{const r=el("tr");r.append(...cells.map(v=>el(t,{textContent:v})));return r};
   $("table").replaceChildren(tr(cols,"th"),...d.slice(0,100).map(r=>tr(cols.map(c=>r[c]),"td")));
@@ -397,7 +444,7 @@ $("sheet").onchange=openSheet;
 $("dedupe").onchange=$("search").oninput=draw;
 $("clear").onclick=()=>{cross.clear();buildFilters();draw()};
 $("uncross").onclick=()=>{cross.clear();draw()};
-$("add").onclick=()=>{const {title,pos,...copy}=specs[specs.length-1];specs.push(copy);draw()};
+$("add").onclick=()=>addReportChart();
 $("recent").onchange=async()=>{const f=await get($("recent").value);if(f){$("sheet").hidden=true;load(f.rows,f.name)}};
 $("forget").onclick=async()=>{
   const name=$("recent").value;if(!name||!confirm(`ลบ "${name}" และการตั้งค่าที่บันทึกไว้?`))return;
