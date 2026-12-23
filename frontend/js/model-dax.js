@@ -83,12 +83,13 @@ function applyCols(){
   }
   model.d.push(...Object.keys(model.c));cols=schemaColumns(raw);for(const [n,src] of Object.entries(model.c)){try{const t=parse(src),v=raw.map(row=>run(t,{f:[],rows:raw,row})??"");raw.forEach((r,i)=>r[n]=v[i]);cols=schemaColumns(raw)}catch(e){console.warn(n,e)}}cols=schemaColumns(raw)}
 function refresh(){
-  const keep=snapshot();cols=schemaColumns(raw);applyCols();
+  cols=schemaColumns(raw);applyCols();
   specs=specs.filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
   if(!specs.length)specs.push({x:cols[0],y:cols[0],agg:"count",type:"bar"});
   reconcileChartConfigs();
   kpi=kpi.filter(c=>cols.includes(c));
-  buildFilters(keep);queueSave();
+  for(const s of specs)if(s.canvasFilters)s.canvasFilters.fields=(s.canvasFilters.fields||[]).filter(f=>cols.includes(f.column));
+  buildFilters(true);queueSave();
 }
 const btn=(t,f)=>{const k=String(t);return el("button",{textContent:t,onclick:f,className:/^ลบ/.test(k)?"btn-subtle btn-danger-text":/^(บันทึกสูตร|นำไปใช้|สร้าง$|เรียกใช้|▶|\+ วางกราฟ)/.test(k)?"btn-primary":/^(แก้ไข|เปลี่ยนชื่อ)/.test(k)?"btn-subtle":""})};
 /* Lightweight table editor: draw the selected page, not the entire dataset. */
@@ -150,7 +151,7 @@ function renameCol(o){
     if(model.types&&Object.hasOwn(model.types,o)){model.types[n]=model.types[o];delete model.types[o]}
     if(Array.isArray(model.percentColumns))model.percentColumns=model.percentColumns.map(c=>c===o?n:c);
     for(const s of specs)for(const k of ["x","y","series"])if(s[k]===o)s[k]=n;
-    kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}for(const s of specs)if(s.pointFilter?.x===o)s.pointFilter.x=n;
+    kpi=kpi.map(c=>c===o?n:c);for(const s of specs){if(s.pointFilter?.x===o)s.pointFilter.x=n;for(const f of s.canvasFilters?.fields||[])if(f.column===o)f.column=n;}
     refresh();return ()=>showData().then(()=>tvToast("เปลี่ยนชื่อคอลัมน์แล้ว"));
   }});
 }
@@ -422,13 +423,13 @@ const pick=id=>{if(chartViews.has(id)&&chartConfigs.has(id)&&selectedChartId!==i
 const visualHeading=(s,c)=>(s.title||c._name.placeholder||s.y||"กราฟ");
 function updateVisualHeading(s,c){const heading=$("vbody").querySelector(".visual-target-title");if(heading)heading.textContent=visualHeading(s,c)}
 function mountPane(){
-  if(!chartViews.size){renderChartSummary(null);$("vbody").replaceChildren();syncChartFilterButton();return}
+  if(!chartViews.size){renderChartSummary(null);$("vbody").replaceChildren();syncChartFilterButton();buildFilters(true);return}
   if(!chartViews.has(selectedChartId))selectedChartId=specs.find(s=>chartViews.has(s.chartId))?.chartId??null;
   for(const [id,v] of chartViews)v.card.classList.toggle("sel",id===selectedChartId);
   const view=chartViews.get(selectedChartId);if(!view)return;
   const c=view.card,s=chartConfigs.get(selectedChartId),set=c._set,ts=set.querySelector("[data-k=type] select"),parts=[],vb=$("vbody");
   const active=()=>isActiveChart(c,s),target=el("div",{className:"visual-target"});target.append(el("span",{textContent:"กำลังแก้ไขกราฟ"}),el("strong",{className:"visual-target-title",textContent:visualHeading(s,c)}));parts.push(target);
-  renderChartSummary(c._summary?.());syncChartFilterButton();
+  renderChartSummary(c._summary?.());syncChartFilterButton();buildFilters();syncSelectedReportData();
   vb.dataset.tab=vtab;[...$("vtabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===vtab));
   const fld=(txt,node)=>{const l=el("label",{textContent:txt});l.append(node);return l};
   const repaint=()=>{if(active())ts.dispatchEvent(new Event("change"))};

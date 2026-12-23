@@ -6,11 +6,11 @@ const CV_TYPES=[["bar","คอลัมน์"],["hbar","แท่งแนว�
 
 /* ตารางทั้งหมด: ไฟล์ปัจจุบัน ไฟล์ที่เคยเปิด และตารางที่เพิ่มใน Model */
 function cvActiveFile(){
-  return {name:current,rows:raw,model,specs,search:$("search").value,dedupe:$("dedupe").checked,filters};
+  return {name:current,rows:raw,model,specs,filterScope:"visual",search:"",dedupe:$("dedupe").checked,filters:{}};
 }
 async function cvFileRecords(){
   let files=[];try{files=await store("readonly",o=>o.getAll())}catch{}
-  return current?[cvActiveFile(),...files.filter(f=>f.name!==current)]:files;
+  files=files.map(normalizeReportRecord);return current?[cvActiveFile(),...files.filter(f=>f.name!==current)]:files;
 }
 async function cvSources(records){
   const files=records||await cvFileRecords(),out=[];
@@ -25,7 +25,7 @@ function cvSourceContext(src,files){
   const f=files.find(f=>f.name===src.file),rows=src.table?f?.model?.t?.[src.table]:f?.rows;
   if(!Array.isArray(rows))return null;
   const meta=src.table?{}:f.model||{};
-  return {rows,cols:schemaColumns(rows),model:{m:{},...meta},search:src.report?f.search||"":"",dedupe:!!(src.report&&f.dedupe),filters:src.report?f.filters||{}:{}};
+  return {rows,cols:schemaColumns(rows),model:{m:{},...meta},search:src.report&&f.filterScope!=="visual"?f.search||"":"",dedupe:!!(src.report&&f.dedupe),filters:src.report&&f.filterScope!=="visual"?f.filters||{}:{}};
 }
 async function cvImportFiles(files){
   // Import directly into the existing file store, without switching the active Report.
@@ -41,7 +41,7 @@ async function cvImportFiles(files){
       if(!rows.length)continue;
       const name=unique(sheet===wb.SheetNames[0]?file.name:file.name+" ["+sheet+"]"),meta={m:{},c:{},t:{},r:[],h:[],d:[],percentColumns:sheetPercentColumns(source,rows)},names=schemaColumns(rows),y=names.find(c=>columnMetadata(c,rows,meta).dataType==="numeric")||names[0],x=names.find(c=>c!==y)||names[0];
       const spec={chartId:newChartId(),x,y,agg:recommendedAgg(y,rows,meta),type:"bar",title:""};
-      await store("readwrite",o=>o.put({name,time:Date.now(),rows,model:meta,specs:[spec],kpi:[],search:"",dedupe:false,filters:{}}));added.push(name);
+      await store("readwrite",o=>o.put({name,time:Date.now(),rows,model:meta,specs:[spec],kpi:[],filterScope:"visual",search:"",dedupe:false,filters:{}}));added.push(name);
     }
   }catch(err){errors.push(file.name)}
   listRecent();return {added,errors};
