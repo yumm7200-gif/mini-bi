@@ -271,12 +271,11 @@ function draw(){
     field("แยกตาม","series",[["","ไม่แยก"],...same(cols)]);
     if(mostly(s.x,day))field("ช่วงเวลา","bucket",[["day","วัน"],["month","เดือน"],["quarter","ไตรมาส"],["year","ปี"]]);
     s.sort=s.sort||"x";
-    field("เรียง","sort",[["x","ตามแกน (น้อยไปมาก)"],["valueAsc","ตามค่า: น้อยไปมาก"],["value","ตามค่า: มากไปน้อย"],["none","ตามลำดับข้อมูล"]]);
     field("ชนิดกราฟ","type",TYPES.map(([v,n])=>[v,n]));
     s.color=s.color||"green";
     field("สี","color",[["green","เขียว"],["blue","น้ำเงิน"],["purple","ม่วง"],["orange","ส้ม"]]);
     name.oninput=()=>{s.title=name.value;if(!s.series){chart.data.datasets[0].label=name.value||name.placeholder;chart.update()}queueSave()};
-    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;card.addEventListener("pointerdown",()=>pick(i));
+    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;card._sort=value=>{if(!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};card.addEventListener("pointerdown",()=>pick(i));
     if(presenting())place(card,grip,s,i);
     paint();
   });

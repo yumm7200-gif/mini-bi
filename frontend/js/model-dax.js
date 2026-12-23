@@ -426,6 +426,16 @@ function mountPane(){
   vb.dataset.tab=vtab;[...$("vtabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===vtab));
   const fld=(txt,node)=>{const l=el("label",{textContent:txt});l.append(node);return l};
   const repaint=()=>ts.dispatchEvent(new Event("change"));
+  // Make sorting visible even when Format or Analytics is selected.
+  const sorting=el("div",{className:"visual-sort"}),sortTitle=el("div",{className:"visual-sort-title",textContent:"เรียงลำดับกราฟ"}),sortButtons=el("div",{className:"visual-sort-options"});
+  sortButtons.setAttribute("role","group");sortButtons.setAttribute("aria-label","เรียงลำดับกราฟที่เลือก");
+  const options=[["valueAsc","↑ น้อยไปมาก","เรียงตามค่าที่คำนวณจากน้อยไปมาก"],["value","↓ มากไปน้อย","เรียงตามค่าที่คำนวณจากมากไปน้อย"],["x","ตามแกน","เรียงตามชื่อหรือวันที่ของแกน"],["none","ตามข้อมูล","เรียงตามลำดับที่พบในข้อมูล"]];
+  const updateSort=()=>[...sortButtons.children].forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.sort===(s.sort||"x"))));
+  for(const [value,label,help] of options){
+    const b=el("button",{type:"button",className:"btn-secondary",textContent:label,title:help,onclick:()=>{c._sort(value);updateSort()}});
+    b.dataset.sort=value;sortButtons.append(b);
+  }
+  updateSort();sorting.append(sortTitle,sortButtons);parts.push(sorting);
   if(vtab==="build"){
     const tg=el("div",{className:"tg"});
     TYPES.forEach(([v,n,d])=>{const b=el("button",{title:n,innerHTML:icon(d),onclick:()=>{ts.value=v;repaint();mountPane()}});b.setAttribute("aria-label",n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
