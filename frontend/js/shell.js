@@ -8,6 +8,9 @@ const toggle=(cls,key,label,hiddenText,shownText)=>{
   let on=false;try{on=!!localStorage.getItem(key)}catch{}set(on);return b};
 h1.prepend(toggle("hide-side","mini-bi-hide-side","ซ่อนหรือแสดงแถบด้านข้าง","☰","☰"));
 h1.append(toggle("hide-head","mini-bi-hide-head","ซ่อนหรือแสดงส่วนหัว","▾ แสดงส่วนหัว","▴ ซ่อนส่วนหัว"));
+const compactHead=document.createElement("button");compactHead.type="button";compactHead.id="mobile-head-toggle";compactHead.textContent="เครื่องมือ ▾";compactHead.setAttribute("aria-controls","rgroups");compactHead.setAttribute("aria-expanded","false");
+compactHead.onclick=()=>{const on=root.classList.toggle("mobile-head-open");compactHead.textContent=on?"เครื่องมือ ▴":"เครื่องมือ ▾";compactHead.setAttribute("aria-expanded",String(on));dispatchEvent(new Event("resize"))};h1.append(compactHead);
+
 
 const P={"วาง":"M9 4h6v3H9zM9 5H6v16h12V5h-3","คัดลอก":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนา":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนาวัตถุ":"M9 9h11v11H9zM5 15H4V4h11v1","ทำสำเนาหน้า":"M9 9h11v11H9zM5 15H4V4h11v1",
   "ลบ":"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13","ลบหน้า":"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13","ลบจากรายการ":"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13","หน้าใหม่":"M12 5v14M5 12h14",
@@ -18,3 +21,4 @@ const decorate=()=>document.querySelectorAll("#ribbon button,#cvribbon .cvrow>bu
   if(b.textContent.trim().startsWith("ลบ"))b.classList.add("dng")});
 new MutationObserver(decorate).observe(document.getElementById("canvasview"),{childList:true,subtree:true});decorate();
 })();
+

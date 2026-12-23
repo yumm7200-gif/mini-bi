@@ -1,0 +1,118 @@
+/* Compact UI: layout only; desktop rules and report data are unchanged. */
+#mobile-head-toggle,#report-pane-backdrop,#cv-mobile-zoom{display:none}
+@media(max-width:1000px){
+  :root,html.hide-head{--rh:48px;--mobile-nav:60px;--safe-bottom:env(safe-area-inset-bottom,0px)}
+  html.mobile-head-open{--rh:114px}
+  html body,html.hide-side body{padding:calc(var(--rh) + 8px) 10px calc(var(--mobile-nav) + var(--safe-bottom) + 12px);max-width:100%;min-width:0}
+  html body.mb-sidebar-on{padding-bottom:calc(var(--mobile-nav) + 46px + var(--safe-bottom) + 12px)}
+  html body:has(#app[hidden]){padding-bottom:calc(46px + var(--safe-bottom) + 12px)}
+  #ribbon h1{height:48px;min-height:48px;padding:0 8px;gap:6px;white-space:nowrap}
+  #ribbon h1 i{flex:none}
+  #ribbon h1 .shbtn{display:none}
+  #mobile-head-toggle{display:inline-flex;margin-left:2px;align-items:center;min-height:36px;padding:4px 7px;font-size:11px}
+  #theme{top:8px;right:6px}
+  #theme button{min-height:32px;height:auto;padding:0 6px;font-size:10px}
+  #rgroups,html.hide-head #rgroups{display:none}
+  html.mobile-head-open #rgroups{display:flex;height:66px;padding-left:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}
+  #rgroups .rgrp{flex:0 0 auto}
+  #ribbon input[type=file]{max-width:250px}
+  #foot{display:none}
+  html #tabs,html.hide-side #tabs,html body.mb-sidebar-on #tabs{
+    display:flex;position:fixed;top:auto;left:0;right:0;bottom:var(--safe-bottom);width:100%;height:var(--mobile-nav);flex-direction:row;justify-content:flex-start;align-items:stretch;padding:0 4px;border:0;border-top:1px solid var(--line);background:var(--card);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;z-index:35
+  }
+  html body.mb-sidebar-on #tabs{bottom:calc(46px + var(--safe-bottom))}
+  #tabs button,body.mb-sidebar-on #tabs button{flex:1 0 53px;width:auto;height:100%;min-width:53px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;padding:2px 4px;font-size:11px}
+  #tabs button[data-mobile-label]::after{content:attr(data-mobile-label);font-size:10px;font-weight:500;line-height:1}
+  #tabs button[data-mobile-label="DAX"]::after,#tabs button[data-mobile-label="TMDL"]::after{display:none}
+  #tabs button[aria-pressed=true]{box-shadow:inset 0 3px 0 var(--y);color:var(--accent);background:var(--rail)}
+  html body.mb-sidebar-on #mbbar,html.hide-side body.mb-sidebar-on #mbbar{display:flex;flex-direction:row;justify-content:space-evenly;align-items:center;position:fixed;inset:auto 0 0;width:100%;height:calc(46px + var(--safe-bottom));padding-bottom:var(--safe-bottom);border-right:0;z-index:36;overflow:visible}
+  html body.mb-sidebar-on #mbbar button{flex:1 1 25%;height:44px;min-width:44px}
+  html body.mb-sidebar-on #mbprofile{left:auto;right:8px;max-width:calc(100vw - 16px);z-index:60}
+  html body.present #tabs,html body.present #mbbar,html body:has(#canvasview.cvp) #tabs,html body:has(#canvasview.cvp) #mbbar{display:none}
+  #app,#report,#dataview,#modelview,#daxview,#tmdlview,#canvasview,#rbody{min-width:0;max-width:100%}
+  #report #rbody{display:block}
+  #report #canvas{padding:10px;min-height:0}
+  #report #grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:10px}
+  #report #grid>.card{padding:12px;min-width:0;overflow-wrap:anywhere}
+  #report .box{height:clamp(240px,58vw,330px)}
+  #report #kpi{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #report #kpi .kpi-card{padding:10px;min-height:93px}
+  #report #kpi .kpi-card b{font-size:clamp(18px,5vw,25px)}
+  #report #kpi .kpi-detail{font-size:11px}
+  #report-file-pages{top:calc(var(--rh) + 2px);min-height:48px}
+  #report-file-tablist .report-file-tab,#report-add-files{min-height:40px}
+  #report #tools{gap:8px;position:sticky;top:calc(var(--rh) + 57px);z-index:24;background:var(--bg);padding:5px 0}
+  #pane-controls{margin-left:auto;flex-wrap:nowrap;flex:1 1 auto;justify-content:flex-end}
+  #pane-controls .pane-toggle,#report #tools button,#report #add{min-height:42px;touch-action:manipulation}
+  #pdfmenu{left:0;right:auto}
+  #report .scroll,#dataview .tv-table-scroll,#star{overflow:auto;max-width:100%;overscroll-behavior-x:contain}
+  #report #panes .pane{position:fixed;inset:auto 0 0;max-height:85vh;max-height:85dvh;width:min(100%,620px);margin:0 auto;padding-bottom:calc(12px + var(--safe-bottom));z-index:72;border-radius:18px 18px 0 0;overflow-y:auto;overscroll-behavior:contain;box-shadow:0 -6px 32px #0003}
+  #report-pane-backdrop:not([hidden]){display:block;position:fixed;inset:0;z-index:71;background:#0007;border:0;border-radius:0;width:100%;height:100%;padding:0}
+  #report .report-pane-head{padding-block:8px}
+  #report .report-pane-head h2{font-size:16px}
+  #report #panes .pane-close{min-width:44px;min-height:44px}
+  #report #panes input:not([type=checkbox]),#report #panes select{min-height:42px;font-size:16px;min-width:0}
+  #report #panes .list label{min-height:36px;align-items:center;gap:10px}
+  #report #panes input[type=checkbox]{width:20px;height:20px;flex:none}
+  #report #panes .tg button{min-height:44px}
+  body.report-sheet-open{overflow:hidden}
+  /* Presentation is scrollable on phones, without writing over desktop positions. */
+  html body.present{padding:12px}
+  .present #report #tools{position:static}
+  .present #report #grid{display:grid!important;height:auto!important}
+  .present #report #grid>.card{position:relative!important;inset:auto!important;width:auto!important;height:auto!important;min-width:0;resize:none;transform:none!important}
+  .present #report .box{height:280px;flex:none}
+  .present #report .grip{display:none}
+  .present #report .head{touch-action:auto;cursor:default}
+  /* Canvas: switch page rail to a strip and reserve the full width for the slide. */
+  #canvasview:not(.cvp) #cvribbon{position:relative;top:0}
+  #cvribbon .cvtabs{overflow:auto;flex-wrap:nowrap;white-space:nowrap;scrollbar-width:thin}
+  #cvribbon .cvpanel{gap:6px;align-items:flex-start}
+  #cvribbon .cvgrp{min-width:0;border:0;padding:4px 6px}
+  #cvribbon .cvgrp small{white-space:normal}
+  #cvribbon .cvrow{min-width:0;flex-wrap:wrap;max-width:100%}
+  #cvribbon .cv-icon-select select{max-width:100%;min-height:44px;font-size:16px}
+  #cvribbon .cv-icon-button,#cvribbon .cv-icon-summary,#cvribbon .cv-icon-color,#cvribbon .cvtabs button{min-height:44px}
+  #cvribbon .cvlist{max-width:calc(100vw - 24px);max-height:50dvh;overflow:auto}
+  #canvasview:not(.cvp) #cvworkspace{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+  #canvasview:not(.cvp) #cvpages{position:static;display:flex;align-items:center;flex:0 0 auto;gap:7px;width:100%;max-height:none;height:auto;padding:5px;overflow-x:auto;overflow-y:visible}
+  #cvpages .cv-page-head{position:static;flex:0 0 auto;flex-direction:column;gap:4px;padding:4px}
+  #cvpages .cv-page-head button{min-height:36px;min-width:36px}
+  #cvpages .cv-page{flex:0 0 100px;margin:0;width:100px;min-height:58px;align-items:center}
+  #cvpages .cv-page-preview{max-height:65px;object-fit:contain}
+  #cv-mobile-zoom{display:flex;align-items:center;gap:6px;padding:5px;background:var(--card);border:1px solid var(--line);border-radius:8px;flex-wrap:wrap}
+  #cv-mobile-zoom button{min-width:42px;min-height:42px}
+  #cv-mobile-zoom span{min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
+  #cv-mobile-zoom button[aria-pressed=true]{background:var(--accent);color:var(--card)}
+  #canvasview:not(.cvp) #cvwrap{width:100%;flex:none;max-height:65dvh;min-height:120px;padding:6px;overflow:auto;overscroll-behavior:contain}
+  #canvasview:not(.cvp) #cvwrap.cv-pan-mode,#canvasview:not(.cvp) #cvwrap.cv-pan-mode #cvstage{touch-action:pan-x pan-y}
+  #canvasview:not(.cvp) #cvwrap.cv-pan-mode .cvi,#canvasview:not(.cvp) #cvwrap.cv-pan-mode .cvi *{pointer-events:none!important;touch-action:pan-x pan-y}
+  .cvp #cv-mobile-zoom{display:none}
+  .cvp #cvnav{opacity:1;bottom:calc(8px + var(--safe-bottom));max-width:calc(100vw - 12px);width:max-content;flex-wrap:wrap;justify-content:center}
+  .cvp #cvnav button{min-height:42px}
+  #cvlayers{top:auto;bottom:calc(var(--mobile-nav) + 46px + var(--safe-bottom));right:0;left:0;width:100%;max-height:65dvh}
+  .cv-chart-preview button,.cv-chart-preview select{min-height:42px}
+  .cv-chart-preview input:not([type=checkbox]),.cv-chart-preview select{font-size:16px}
+  .cv-preview-footer{padding-bottom:calc(9px + var(--safe-bottom))}
+  #dataview .tv-editor,#modelview .msheet{min-width:0;padding:8px}
+  #dataview .tv-table-scroll{max-height:58dvh}
+  #daxview textarea,#tmdlview textarea{max-width:100%;font-size:16px}
+}
+@media(max-width:600px){
+  html body,html.hide-side body{padding-left:6px;padding-right:6px}
+  #ribbon h1{font-size:12px;padding-left:6px}
+  #theme button{padding:0 4px}
+  #mobile-head-toggle{font-size:10px;padding:4px 5px}
+  #report #grid{grid-template-columns:minmax(0,1fr)}
+  #report #canvas{padding:8px}
+  #pane-controls{flex-basis:100%}
+  #pane-controls button{flex:1 1 0}
+  #report #tools{top:calc(var(--rh) + 57px)}
+  #cvribbon .cv-board-bar{padding:6px}
+  #cvribbon .cv-board-bar .cv-icon-select{flex:1 1 100%;max-width:100%}
+  #cvribbon .cv-board-bar .cv-icon-select select{max-width:100%}
+  #cvribbon .cv-row,#cvribbon .cvrow{gap:5px}
+  .cv-preview-grid{grid-template-columns:minmax(0,1fr)}
+  .cv-preview-main{grid-column:auto}
+  .cv-preview-footer{flex-wrap:wrap}
+}

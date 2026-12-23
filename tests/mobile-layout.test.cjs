@@ -1,0 +1,22 @@
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const get=f=>fs.readFileSync(path.join(__dirname,'..','frontend',f),'utf8');
+const dax=get('js/model-dax.js'),canvas=get('js/canvas.js'),core=get('js/core.js'),css=get('css/mobile.css'),html=get('index.html');
+const between=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert(i>=0&&j>i);return s.slice(i,j)};
+const nodes=new Map(),storage=new Map([['mini-bi-report-p-filters-hidden','1']]),classes=new Set(),events={};let focus;
+function node(id){return {id,hidden:false,attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},focus(){focus=id},append(n){nodes.set(n.id,n)},querySelectorAll(){return []},contains(){return false}}}
+const $=id=>{if(!nodes.has(id))nodes.set(id,node(id));return nodes.get(id)};
+const media={matches:true,addEventListener(k,f){events.resize=f}};
+const ctx=vm.createContext({$,el:(tag,p)=>Object.assign(node(p.id),p),matchMedia:()=>media,MutationObserver:class{constructor(f){events.mutation=f}observe(){}},document:{body:{classList:{toggle(k,b){b?classes.add(k):classes.delete(k)}}},addEventListener(k,f){events[k]=f}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
+vm.runInContext(between(dax,'/* Desktop visibility','const osDark='),ctx);
+assert.equal($('p-filters').hidden,true);assert.equal($('p-viz').hidden,true);
+$('p-filters-toggle').onclick();assert.equal($('p-filters').hidden,false);assert.equal($('p-viz').hidden,true);assert.equal($('report-pane-backdrop').hidden,false);assert(classes.has('report-sheet-open'));assert.equal(focus,'p-filters-close');
+$('p-viz-toggle').onclick();assert.equal($('p-filters').hidden,true);assert.equal($('p-viz').hidden,false);assert.equal($('p-viz').attrs['aria-modal'],'true');
+events.keydown({key:'Escape',preventDefault(){}});assert.equal($('p-viz').hidden,true);assert.equal(focus,'p-viz-toggle');assert.equal($('report-pane-backdrop').hidden,true);
+assert.equal(storage.get('mini-bi-report-p-filters-hidden'),'1');assert.equal(storage.has('mini-bi-report-p-viz-hidden'),false);
+media.matches=false;events.resize();assert.equal($('p-filters').hidden,true);assert.equal($('p-viz').hidden,false);$('p-filters-toggle').onclick();assert.equal($('p-filters').hidden,false);assert.equal(storage.get('mini-bi-report-p-filters-hidden'),'0');
+media.matches=true;events.resize();assert.equal($('p-filters').hidden,true);assert.equal($('p-viz').hidden,true);
+$('p-viz-toggle').onclick();$('report').hidden=true;events.mutation();assert.equal($('p-viz').hidden,true);assert.equal($('report-pane-backdrop').hidden,true);
+const scale=vm.runInNewContext(between(canvas,'function canvasZoomScale(','function fit(){')+'\ncanvasZoomScale');
+assert.equal(scale(1280,720,384,844,false,1),.3);assert(Math.abs(scale(1280,720,384,844,false,3)-.9)<1e-12);assert.equal(scale(1280,720,1440,900,false,1),1);assert.equal(scale(1280,720,390,844,true,6),390/1280);
+assert(html.includes('css/mobile.css'));assert(html.includes('viewport-fit=cover'));assert(css.includes('@media(max-width:1000px)'));assert(css.includes('@media(max-width:600px)'));assert(css.includes('grid-template-columns:minmax(0,1fr)'));assert(css.includes('grid-template-columns:repeat(2,minmax(0,1fr))'));assert(css.includes('#report-pane-backdrop:not([hidden])'));assert(css.includes('#canvasview:not(.cvp) #cvwrap.cv-pan-mode'));assert(core.includes('if(presenting()&&!matchMedia("(max-width: 1000px)").matches)place'));
+console.log('PASS: responsive sheet state, focus, Escape, navigation, separate desktop preference, zoom fit and mobile styles');

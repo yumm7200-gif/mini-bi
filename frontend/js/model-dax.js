@@ -358,7 +358,7 @@ const setRoute=(slug,label,push=true)=>{
 window.setRoute=setRoute;
 const openView=(id,push=true)=>{const v=VIEWS.find(x=>x[0]===id||x[4]===id)||VIEWS[0],idx=VIEWS.indexOf(v);VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",i===idx));v[3]();if(!$("app").hidden)setRoute(v[4],v[5],push)};
 window.openView=openView;
-$("tabs").append(...VIEWS.map(([id,t,html],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>openView(id,true)});b.setAttribute("aria-pressed",!i);return b}));
+$("tabs").append(...VIEWS.map(([id,t,html,,,short],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>openView(id,true)});b.dataset.mobileLabel=short;b.setAttribute("aria-pressed",!i);return b}));
 const onRoute=()=>{if($("app").hidden)return;const slug=getRoute();if(VIEWS.some(v=>v[4]===slug))openView(slug,false)};
 addEventListener("popstate",onRoute);
 addEventListener("hashchange",onRoute);
@@ -473,22 +473,42 @@ function mountPane(){
   vb.replaceChildren(...parts);
 }
 $("vtabs").onclick=e=>{const b=e.target.closest("button");if(b){vtab=b.dataset.t;mountPane()}};
-/* Preserve tool visibility per browser; hiding leaves filters and chart settings intact. */
+/* Desktop visibility is remembered; compact screens use one dismissible sheet. */
 (()=>{
-  for(const [id,label] of [["p-filters","Filters"],["p-viz","Visualizations"]]){
-    const pane=$(id),toggle=$(id+"-toggle"),close=$(id+"-close"),key="mini-bi-report-"+id+"-hidden";
-    const update=(show,remember=true)=>{
-      pane.hidden=!show;
-      toggle.setAttribute("aria-expanded",String(show));
-      toggle.setAttribute("aria-pressed",String(show));
-      toggle.title=(show?"ซ่อน ":"เปิด ")+label;
-      if(remember){try{localStorage.setItem(key,show?"0":"1")}catch{}}
-    };
-    let show=true;try{show=localStorage.getItem(key)!=="1"}catch{}
-    update(show,false);
-    toggle.onclick=()=>update(pane.hidden);
-    close.onclick=()=>{update(false);toggle.focus()};
+  const compact=matchMedia("(max-width: 1000px)"),ids=["p-filters","p-viz"],desktop={};
+  const backdrop=el("button",{id:"report-pane-backdrop",type:"button",hidden:true,ariaLabel:"ปิดแผงเครื่องมือ"});
+  $("rbody").append(backdrop);
+  let mobilePane=null;
+  function render(){
+    const small=compact.matches;
+    for(const id of ids){
+      const pane=$(id),toggle=$(id+"-toggle"),label=id==="p-filters"?"Filters":"Visualizations";
+      const show=small?mobilePane===id:desktop[id];
+      pane.hidden=!show;toggle.setAttribute("aria-expanded",String(show));toggle.setAttribute("aria-pressed",String(show));toggle.title=(show?"ซ่อน ":"เปิด ")+label;
+      if(small&&show){pane.setAttribute("role","dialog");pane.setAttribute("aria-modal","true")}else{pane.removeAttribute("role");pane.removeAttribute("aria-modal")}
+    }
+    backdrop.hidden=!small||!mobilePane||$("report").hidden;
+    document.body.classList.toggle("report-sheet-open",!backdrop.hidden);
   }
+  function closeMobile(focus=false){const id=mobilePane;mobilePane=null;render();if(focus&&id)$(id+"-toggle").focus({preventScroll:true})}
+  for(const id of ids){
+    const key="mini-bi-report-"+id+"-hidden";desktop[id]=true;try{desktop[id]=localStorage.getItem(key)!=="1"}catch{}
+    function change(show){
+      if(compact.matches){if(show){mobilePane=id;render();$(id+"-close").focus({preventScroll:true})}else closeMobile(true)}
+      else{desktop[id]=show;render();try{localStorage.setItem(key,show?"0":"1")}catch{}}
+    }
+    $(id+"-toggle").onclick=()=>change($(id).hidden);
+    $(id+"-close").onclick=()=>{change(false);$(id+"-toggle").focus({preventScroll:true})};
+  }
+  backdrop.onclick=()=>closeMobile(true);
+  compact.addEventListener("change",()=>closeMobile());
+  new MutationObserver(()=>{if($("report").hidden)closeMobile()}).observe($("report"),{attributes:true,attributeFilter:["hidden"]});
+  document.addEventListener("keydown",e=>{
+    if(!compact.matches||!mobilePane)return;
+    if(e.key==="Escape"){e.preventDefault();closeMobile(true);return}
+    if(e.key==="Tab"){const nodes=[...$(mobilePane).querySelectorAll("button:not([disabled]),input:not([disabled]),select:not([disabled]),summary,[tabindex='0']")].filter(n=>n.getClientRects().length);if(!nodes.length)return;const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&(document.activeElement===first||!$(mobilePane).contains(document.activeElement))){e.preventDefault();last.focus()}else if(!e.shiftKey&&(document.activeElement===last||!$(mobilePane).contains(document.activeElement))){e.preventDefault();first.focus()}}
+  });
+  render();
 })();
 const osDark=matchMedia("(prefers-color-scheme:dark)"),themeSet=()=>document.documentElement.dataset.theme||"auto";
 function chartTheme(){
@@ -505,5 +525,6 @@ function setTheme(m){
 $("theme").onclick=e=>{const b=e.target.closest("button");if(b)setTheme(b.dataset.m)};
 osDark.addEventListener("change",()=>{if(themeSet()==="auto")restyle()});
 [...$("theme").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===themeSet()));chartTheme();
+
 
 
