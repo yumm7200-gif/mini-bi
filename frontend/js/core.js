@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const el=(t,p={})=>Object.assign(document.createElement(t),p);
-let book,bookName,cross=new Map(),kpi=[],current="",timer,raw=[],cols=[],specs=[],charts=[],filters={};
+let book,bookName,kpi=[],current="",timer,raw=[],cols=[],specs=[],charts=[],filters={};
 /* Stable, independent chart configs. The specs array remains the persisted order;
    lookup and selection always use IDs, never a card's array index. */
 const chartConfigs=new Map(),chartViews=new Map();
@@ -21,7 +21,7 @@ function reconcileChartConfigs(){
 }
 function newReportConfig(template){
   const spec=cloneChartConfig(template);
-  delete spec.title;delete spec.pos;delete spec.z;delete spec.chartId;
+  delete spec.title;delete spec.pos;delete spec.z;delete spec.chartId;delete spec.pointFilter;
   do{spec.chartId=newChartId()}while(chartConfigs.has(spec.chartId));
   return spec;
 }
@@ -29,13 +29,13 @@ const isCurrentChart=(card,s)=>chartConfigs.get(s.chartId)===s&&chartViews.get(s
 const isActiveChart=(card,s)=>isCurrentChart(card,s)&&selectedChartId===s.chartId;
 function addReportChart(template=chartConfigs.get(selectedChartId)||specs.at(-1)){
   if(!template)return;
-  const spec=newReportConfig(template);specs.push(spec);selectedChartId=spec.chartId;draw();
+  const spec=newReportConfig(template);specs.push(spec);draw();
   const card=chartViews.get(spec.chartId)?.card;
-  if(card){card.scrollIntoView({block:"nearest"});card.focus({preventScroll:true})}
+  if(card)card.scrollIntoView({block:"nearest"})
 }
 function removeReportChart(id){
   const i=specs.findIndex(s=>s.chartId===id);if(i<0||specs.length<=1)return;
-  specs.splice(i,1);if(selectedChartId===id)selectedChartId=specs[Math.min(i,specs.length-1)].chartId;
+  specs.splice(i,1);if(selectedChartId===id)selectedChartId=specs[0]?.chartId??null;
   draw();
 }
 const blank=v=>v==null||(typeof v==="string"&&v.trim()==="");
@@ -101,7 +101,7 @@ async function listRecent(){
   }catch{$("saved").textContent="เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้"}
 }
 async function save(){
-  const rec={name:current,time:Date.now(),rows:raw,model,specs,selectedChartId,kpi,cross:[...cross],search:$("search").value,dedupe:$("dedupe").checked,
+  const rec={name:current,time:Date.now(),rows:raw,model,specs,kpi,search:$("search").value,dedupe:$("dedupe").checked,
     filters:Object.fromEntries(Object.entries(filters).map(([c,f])=>[c,{set:[...f.set],min:f.min,max:f.max}]))};
   try{await store("readwrite",o=>o.put(rec));$("saved").textContent="บันทึกแล้ว "+new Date().toLocaleTimeString("th-TH");listRecent()}
   catch{$("saved").textContent="บันทึกไม่สำเร็จ"}
@@ -113,13 +113,10 @@ async function load(rows,name){
   const next=rows.filter(r=>Object.values(r).some(v=>v!==""));
   if(!next.length)return alert("ไม่พบข้อมูลในไฟล์");
   raw=next;model={m:{},c:{},t:{},r:[],h:[],d:[],...old?.model};applyCols();
-  cols=Object.keys(raw[0]);current=name;cross=new Map();
-  // Existing projects stored only cross-filter column names. Recover their saved values.
-  for(const entry of old?.cross||[]){
-    const key=Array.isArray(entry)?entry[0]:entry,values=Array.isArray(entry)?entry[1]:old?.filters?.[key]?.set;
-    if(cols.includes(key)&&Array.isArray(values)&&values.length)cross.set(key,values.map(cellKey));
-    if(!Array.isArray(entry)&&old?.filters?.[key])old.filters[key].set=[];
-  }
+  cols=Object.keys(raw[0]);current=name;
+  // Old shared click filters are intentionally not restored. Older saves
+  // also stored those selections in the global filter pane; remove those only.
+  for(const entry of old?.cross||[])if(typeof entry==="string"&&old?.filters?.[entry])old.filters[entry].set=[];
   specs=(old?.specs||[]).filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y])).map(cloneChartConfig);
   const n=numeric(),text=cols.find(c=>!n.includes(c))||cols[0];
   
@@ -128,7 +125,7 @@ async function load(rows,name){
   $("dedupe").checked=!!old?.dedupe;
   // Retain legacy KPI preferences for old project files; report summaries follow the selected chart now.
   kpi=Array.isArray(old?.kpi)?old.kpi.filter(c=>cols.includes(c)):[];
-  selectedChartId=old?.selectedChartId??null;reconcileChartConfigs();
+  selectedChartId=null;reconcileChartConfigs();
   $("app").hidden=false;buildFilters(old);draw();showSuggest();
   try{localStorage.setItem("mini-bi-last",name)}catch{}
   const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
@@ -173,7 +170,7 @@ function buildFilters(old){
   }));
 }
 const base=()=>$("dedupe").checked?[...new Map(raw.map(r=>[JSON.stringify(r),r])).values()]:raw;
-function flt(){
+function flt(s){
   const word=$("search").value.trim().toLowerCase(),out=[];
   if(word)out.push([null,r=>cols.some(c=>cellKey(r[c]).toLowerCase().includes(word))]);
   for(const c of cols){const f=filters[c];if(!f||(!f.set.size&&f.min===""&&f.max===""))continue;
@@ -182,10 +179,10 @@ function flt(){
       if(f.min===""&&f.max==="")return true;
       if(isDay){const t=day(r[c]);return t!==""&&(!f.min||t>=f.min)&&(!f.max||t<=f.max)}
       const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}])}
-  for(const [c,values] of cross){if(!cols.includes(c))continue;const selected=new Set(values);out.push([c,r=>selected.has(cellKey(r[c]))])}
+  const point=chartPointFilter(s);if(point){const selected=new Set(point.values);out.push([point.x,r=>selected.has(cellKey(r[point.x]))])}
   return out;
 }
-const data=()=>{const f=flt();return base().filter(r=>f.every(p=>p[1](r)))};
+const data=(s)=>{const f=flt(s);return base().filter(r=>f.every(p=>p[1](r)))};
 const presenting=()=>document.body.classList.contains("present");
 const fit=()=>{$("grid").style.height=presenting()?Math.max(innerHeight-90,...specs.map(s=>s.pos?s.pos.y+s.pos.h+20:0))+"px":""};
 let zTop=1,locked=false,snap=false;
@@ -220,7 +217,7 @@ function setPresent(on){
 const bucket=(v,s)=>{const t=s.bucket?day(v):"";if(!t)return cellKey(v);
   return s.bucket==="day"?t:s.bucket==="year"?t.slice(0,4):s.bucket==="month"?t.slice(0,7):t.slice(0,4)+"-Q"+Math.ceil(Number(t.slice(5,7))/3)};
 function calc(rows,s,f){
-  if(model.m[s.y])return evalM(s.y,f||flt(),rows);
+  if(model.m[s.y])return evalM(s.y,f||flt(s),rows);
   if(s.agg==="count")return rows.length;
   if(s.agg==="countd")return new Set(rows.map(r=>cellKey(r[s.y])).filter(v=>v!=="")).size;
   const v=rows.map(r=>num(r[s.y])).filter(Number.isFinite);
@@ -230,7 +227,7 @@ function calc(rows,s,f){
   const sum=sumFinite(v);const result=s.agg==="avg"?sum/v.length:sum;return Number.isFinite(result)?result:null;
 }
 function group(d,s){
-  const m=new Map(),f=flt();
+  const m=new Map(),f=flt(s);
   for(const r of d){const k=bucket(r[s.x],s);if(!m.has(k))m.set(k,[]);m.get(k).push(r)}
   const groupFilter=k=>[...f,[s.x,r=>bucket(r[s.x],s)===k]];
   const out=[...m].map(([k,rows])=>[k,calc(rows,s,groupFilter(k)),rows]);
@@ -330,13 +327,22 @@ function renderChartSummary(summary){
   }));
 }
 const snapshot=()=>({search:$("search").value,filters:Object.fromEntries(Object.entries(filters).map(([c,f])=>[c,{set:[...f.set],min:f.min,max:f.max}]))});
-function crossFilter(s,label){
-  if(!cols.includes(s.x))return;
+// Each visual owns its click filter; report-wide Filters remain independent.
+function chartPointFilter(s){
+  const p=s?.pointFilter;
+  return p&&p.x===s.x&&(p.bucket||"")===(s.bucket||"")&&cols.includes(p.x)&&Array.isArray(p.values)&&p.values.length?p:null;
+}
+function toggleChartPoint(s,label){
+  if(!cols.includes(s.x))return false;
   const values=[...new Set(raw.filter(r=>bucket(r[s.x],s)===label).map(r=>cellKey(r[s.x])))];
-  if(!values.length)return;
-  const previous=cross.get(s.x)||[],same=previous.length===values.length&&values.every(v=>previous.includes(v));
-  if(same)cross.delete(s.x);else cross.set(s.x,values);
-  draw();
+  if(!values.length)return false;
+  const previous=chartPointFilter(s)?.values||[],same=previous.length===values.length&&values.every(v=>previous.includes(v));
+  if(same)delete s.pointFilter;else s.pointFilter={x:s.x,bucket:s.bucket||"",values};
+  return true;
+}
+function syncChartFilterButton(){
+  const s=chartConfigs.get(selectedChartId),button=$("uncross");
+  button.hidden=!chartPointFilter(s);button.textContent="ล้างตัวกรองของกราฟที่เลือก";
 }
 function draw(){
   reconcileChartConfigs();
@@ -356,6 +362,8 @@ function draw(){
       repairStack();
       const dateAxis=mostly(s.x,day),bucketField=set.querySelector("[data-k=bucket]"),bucketSelect=set.querySelector("[data-k=bucket] select");
       if(dateAxis)s.bucket=s.bucket||"day";else delete s.bucket;
+       if(s.pointFilter&&!chartPointFilter(s))delete s.pointFilter;
+       const d=data(s);
       if(bucketField)bucketField.hidden=!dateAxis;
       if(bucketSelect)bucketSelect.value=s.bucket||"day";
       const aggSelect=set.querySelector("[data-k=agg] select");aggSelect.disabled=!!model.m[s.y];aggSelect.title=aggSelect.disabled?"เมชเชอร์ใช้สูตร DAX ของตัวเอง":"";
@@ -366,7 +374,7 @@ function draw(){
       const {labels,sets,actual,mode,warning}=displayData(d,s),hasNegative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0)),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
       const plottedSets=pie&&hasNegative?sets.map(g=>({...g,data:g.data.map(()=>null)})):sets;
       let summaryCache;card._summary=()=>summaryCache??=(chartSummary(d,s,{labels,sets:plottedSets,mode}));
-      if(s.chartId===selectedChartId){renderChartSummary(card._summary());updateVisualHeading(s,card)}
+      if(s.chartId===selectedChartId){renderChartSummary(card._summary());updateVisualHeading(s,card);syncChartFilterButton()}
       card._singleSeries=sets[0]?.name===null;
       const type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
       const palette=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
@@ -380,11 +388,11 @@ function draw(){
       if(stackAdjusted){warn.textContent+=" เปลี่ยนเป็นกราฟปกติ เพราะกราฟซ้อน 100% ต้องเลือกแยกตามอย่างน้อย 2 กลุ่ม";stackAdjusted=false}
       if(warning)warn.textContent+=" "+warning;
       if(mode==="stack100"&&hasNegative)warn.textContent+=" กราฟ 100% ที่มีค่าติดลบคิดสัดส่วนจากผลรวมค่าสัมบูรณ์";
-      if(model.m[s.y]){try{measure(s.y,flt(),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
+      if(model.m[s.y]){try{measure(s.y,flt(s),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
       if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
       chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:plottedSets.map((g,k)=>{const c=g.name===null?color:palette[k];
           return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
-        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index],axis=s.x,period=s.bucket,project=current;if(v!==undefined)setTimeout(()=>{if(current===project&&isCurrentChart(card,s)&&s.x===axis&&s.bucket===period)crossFilter({x:axis,bucket:period},v)})}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),
+        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index],axis=s.x,period=s.bucket,project=current;if(v!==undefined)setTimeout(()=>{if(current===project&&isCurrentChart(card,s)&&s.x===axis&&s.bucket===period){pick(s.chartId);if(toggleChartPoint(s,v)){paint();syncChartFilterButton()}}})}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),
           plugins:{legend:{display:pie||sets[0].name!==null},tooltip:percentTooltip(mode,actual)}}});
     };
     const field=(text,key,list)=>{
@@ -416,7 +424,7 @@ function draw(){
     paint(false);
   });
   fit();queueSave();
-  $("uncross").hidden=!cross.size;mountPane();
+  mountPane();
   const tr=(cells,t)=>{const r=el("tr");r.append(...cells.map(v=>el(t,{textContent:v})));return r};
   $("table").replaceChildren(tr(cols,"th"),...d.slice(0,100).map(r=>tr(cols.map(c=>r[c]),"td")));
 }
@@ -442,8 +450,8 @@ function openSheet(){
 }
 $("sheet").onchange=openSheet;
 $("dedupe").onchange=$("search").oninput=draw;
-$("clear").onclick=()=>{cross.clear();buildFilters();draw()};
-$("uncross").onclick=()=>{cross.clear();draw()};
+$("clear").onclick=()=>{for(const s of specs)delete s.pointFilter;buildFilters();draw()};
+$("uncross").onclick=()=>{const s=chartConfigs.get(selectedChartId);if(!s)return;delete s.pointFilter;chartViews.get(s.chartId)?.paint();syncChartFilterButton()};
 $("add").onclick=()=>addReportChart();
 $("recent").onchange=async()=>{const f=await get($("recent").value);if(f){$("sheet").hidden=true;load(f.rows,f.name)}};
 $("forget").onclick=async()=>{
