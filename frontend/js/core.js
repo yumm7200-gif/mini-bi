@@ -121,11 +121,52 @@ function showSuggest(){
 const db=new Promise((ok,no)=>{const q=indexedDB.open("mini-bi",2);q.onupgradeneeded=()=>{const d=q.result;for(const n of["files","canvas"])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:"name"})};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
 const store=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction("files",mode),q=fn(t.objectStore("files"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const get=async name=>{try{return await store("readonly",o=>o.get(name))}catch{return null}};
+// Report pages are saved datasets (each retains its own visuals, filters and model).
+let reportFileOrder=[],reportFileBusy=false,reportTabsKey="";
+try{const value=JSON.parse(localStorage.getItem("mini-bi-report-tab-order")||"[]");if(Array.isArray(value))reportFileOrder=value.filter(x=>typeof x==="string")}catch{}
+function renderReportFileTabs(records){
+  const bar=$("report-file-pages"),list=$("report-file-tablist"),add=$("report-add-files");if(!bar||!list||!add)return;
+  const names=[...new Set([...(current?[current]:[]),...records.map(f=>f.name)])];
+  reportFileOrder=[...reportFileOrder.filter(n=>names.includes(n)),...names.filter(n=>!reportFileOrder.includes(n))];
+  try{localStorage.setItem("mini-bi-report-tab-order",JSON.stringify(reportFileOrder))}catch{}
+  const key=JSON.stringify([reportFileOrder,current,reportFileBusy]);if(reportTabsKey===key)return;reportTabsKey=key;
+  const left=list.scrollLeft,focus=document.activeElement?.dataset?.reportFile;
+  list.replaceChildren(...reportFileOrder.map(name=>{
+    const b=el("button",{type:"button",className:"report-file-tab",textContent:name,title:name,disabled:reportFileBusy});b.dataset.reportFile=name;
+    b.setAttribute("aria-pressed",String(name===current));if(name===current)b.setAttribute("aria-current","page");
+    b.onclick=()=>openReportFile(name);return b;
+  }));list.scrollLeft=left;add.disabled=reportFileBusy;
+  const active=[...list.children].find(b=>b.dataset.reportFile===current);if(active&&list.clientWidth){
+    if(active.offsetLeft<list.scrollLeft)list.scrollLeft=active.offsetLeft;
+    else if(active.offsetLeft+active.offsetWidth>list.scrollLeft+list.clientWidth)list.scrollLeft=active.offsetLeft+active.offsetWidth-list.clientWidth;
+  }
+  if(focus&&!reportFileBusy)[...list.children].find(b=>b.dataset.reportFile===focus)?.focus({preventScroll:true});
+}
+async function openReportFile(name){
+  if(!name||name===current||reportFileBusy)return;
+  reportFileBusy=true;renderReportFileTabs(reportFileOrder.map(name=>({name})));
+  try{const file=await get(name);if(!file?.rows?.length)return alert("ไม่พบข้อมูลของไฟล์นี้");$("sheet").hidden=true;await load(file.rows,file.name);if(window.getRoute?.()!=="report")window.openView?.("report")}
+  finally{reportFileBusy=false;await listRecent()}
+}
+function setupReportFilePages(){
+  const add=$("report-add-files"),input=$("report-files-input"),status=$("report-file-status");if(!add||!input)return;
+  add.onclick=()=>input.click();
+  input.onchange=async()=>{
+    const selected=[...input.files];input.value="";if(!selected.length||reportFileBusy)return;
+    reportFileBusy=true;renderReportFileTabs(reportFileOrder.map(name=>({name})));status.textContent="กำลังนำเข้า "+selected.length+" ไฟล์…";
+    let first=null;
+    try{const result=await cvImportFiles(selected);first=result.added[0]||null;status.textContent="เพิ่ม "+result.added.length+" หน้า Report"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}
+    catch(e){status.textContent="นำเข้าไฟล์ไม่สำเร็จ"}
+    finally{reportFileBusy=false;await listRecent()}
+    if(first)await openReportFile(first);
+  };
+}
+setupReportFilePages();
 async function listRecent(){
   try{
     const all=(await store("readonly",o=>o.getAll())).sort((a,b)=>b.time-a.time);
     $("recent").replaceChildren(el("option",{value:"",textContent:all.length?"เลือกไฟล์ที่เคยเปิด":"ยังไม่มี"}),...all.map(f=>el("option",{value:f.name,textContent:f.name})));
-    $("recent").value=current;
+    $("recent").value=current;renderReportFileTabs(all);
   }catch{$("saved").textContent="เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้"}
 }
 async function save(){
@@ -159,6 +200,7 @@ async function load(rows,name,percentColumns){
   const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
   if(window.openView)window.openView(["report","table","model","dax","tmdl","canvas"].includes(slug)?slug:"report",false);
   else [...$("tabs").children].find(x=>x.getAttribute("aria-pressed")==="true")?.click();
+  listRecent();
 }
 function buildFilters(old){
   filters={};$("search").value=old?.search||"";

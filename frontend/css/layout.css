@@ -373,3 +373,14 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 @media(max-width:980px){.cv-preview-grid{grid-template-columns:repeat(2,minmax(0,1fr));overflow:auto;align-content:start}.cv-preview-main{grid-column:1/-1;min-height:330px}.cv-preview-pane{overflow:visible;border-top:1px solid var(--line)}.cv-preview-plot{min-height:260px}.cv-chart-preview{height:94dvh;max-height:94dvh}}
 @media(max-width:560px){.cv-preview-grid{grid-template-columns:minmax(0,1fr)}.cv-preview-main{grid-column:auto;padding:9px}.cv-preview-pane{border-left:0}.cv-preview-head,.cv-preview-footer{padding:9px}.cv-preview-head h2{font-size:15px}}
 @media(max-height:520px){.cv-preview-grid{overflow:auto;align-content:start}.cv-preview-main{min-height:330px}.cv-preview-pane{max-height:none}}
+
+/* Report pages: one dataset per tab, no cross-file report state. */
+#report-file-pages{display:flex;align-items:center;gap:7px;position:sticky;top:calc(var(--rh) + 2px);z-index:25;background:var(--card);border:1px solid var(--line);padding:5px 7px;border-radius:8px;margin-bottom:7px;min-width:0;min-height:40px;box-sizing:border-box}
+#report-file-tablist{display:flex;gap:4px;flex:1;min-width:0;overflow:auto;scrollbar-width:thin;position:relative}
+#report-file-tablist .report-file-tab{display:block;flex:0 0 auto;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 12px;border-radius:6px;border-color:transparent;color:var(--mute);background:var(--rail);font-size:12px}
+#report-file-tablist .report-file-tab[aria-pressed=true]{border-color:var(--accent);background:var(--card);color:var(--ink);font-weight:650;box-shadow:inset 0 -2px 0 var(--accent)}
+#report-add-files{flex:none;white-space:nowrap;font-size:12px}
+#report-file-status{color:var(--mute);font-size:11px;max-width:20vw;overflow-wrap:anywhere}
+.present #report-file-pages{display:none}
+@media(min-width:1001px){#report #panes,#report .pane{top:calc(var(--rh) + 53px);max-height:calc(100vh - var(--rh) - 89px)}}
+@media(max-width:650px){#report-file-tablist .report-file-tab{max-width:145px}#report-file-status{display:none}}
