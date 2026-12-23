@@ -329,8 +329,8 @@ function showTMDL(){
   $("tmdlview").replaceChildren(q,btn("นำไปใช้กับโมเดล",()=>{try{fromTMDL(q.value);refresh();showTMDL()}catch(e){msg.textContent="ผิดพลาด: "+e.message}}),msg);
 }
 const icon=p=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${p}"/></svg>`;
-const VIEWS=[["report","Report view",icon("M4 20V11M10 20V4M16 20V8M22 20H2"),()=>draw(),"report","Report"],["dataview","Table view",icon("M3 4h18v16H3zM3 10h18M9 4v16"),showData,"table","Table"],
-  ["modelview","Model view",icon("M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"),showModel,"model","Model"],["daxview","DAX query view","DAX",()=>{showQuery();showDax()},"dax","DAX"],["tmdlview","TMDL view","TMDL",showTMDL,"tmdl","TMDL"],["canvasview","Canvas view",icon("M3 5h18v14H3zM7 15l3-4 3 3 2-2 3 3"),()=>window.showCanvas(),"canvas","Canvas"]];
+const VIEWS=[["report","Report view",icon("M4 20V11M10 20V4M16 20V8M22 20H2"),()=>draw(),"report","Report"],["dataview","Table view",icon("M3 4h18v16H3zM3 10h18M9 4v16"),showData,"table","Table"],["canvasview","Canvas view",icon("M3 5h18v14H3zM7 15l3-4 3 3 2-2 3 3"),()=>window.showCanvas(),"canvas","Canvas"],
+  ["modelview","Model view",icon("M9 3h6v5H9zM2 16h6v5H2zM16 16h6v5h-6zM12 8v4M5 16v-4h14v4"),showModel,"model","Model"],["daxview","DAX query view","DAX",()=>{showQuery();showDax()},"dax","DAX"],["tmdlview","TMDL view","TMDL",showTMDL,"tmdl","TMDL"]];
 const ROUTE_SLUGS=["welcome",...VIEWS.map(v=>v[4])];
 const usePath=location.protocol==="http:"||location.protocol==="https:";
 const getRoute=()=>{

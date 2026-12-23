@@ -199,14 +199,22 @@ function buildFilters(old){
 }
 const base=ctx=>{const rows=ctx?ctx.rows:raw;return (ctx?ctx.dedupe:$("dedupe").checked)?[...new Map(rows.map(r=>[JSON.stringify(r),r])).values()]:rows};
 function flt(s,ctx){
-  const rows=ctx?ctx.rows:raw,names=ctx?ctx.cols:cols,active=ctx?ctx.filters:filters,word=String(ctx?ctx.search||"":$("search").value).trim().toLowerCase(),out=[];
-  if(word)out.push([null,r=>names.some(c=>cellKey(r[c]).toLowerCase().includes(word))]);
-  for(const c of names){const filter=active?.[c];if(!filter)continue;const f={set:new Set(filter.set||[]),min:filter.min??"",max:filter.max??""};if(!f.set.size&&f.min===""&&f.max==="")continue;
+  const rows=ctx?ctx.rows:raw,names=ctx?ctx.cols:cols,active=ctx?ctx.filters:filters,out=[];
+  const addSearch=word=>{word=String(word||"").trim().toLowerCase();if(word)out.push([null,r=>names.some(c=>cellKey(r[c]).toLowerCase().includes(word))])};
+  const addField=(c,filter)=>{
+    if(!names.includes(c)||!filter)return;
+    const f={set:new Set(filter.set||filter.values||[]),min:filter.min??"",max:filter.max??""};if(!f.set.size&&f.min===""&&f.max==="")return;
     const vals=rows.map(r=>r[c]).filter(v=>!blank(v)),isDay=(f.min!==""||f.max!=="")&&vals.length>0&&vals.filter(day).length>=vals.length*.8;
     out.push([c,r=>{if(f.set.size&&!f.set.has(cellKey(r[c])))return false;
       if(f.min===""&&f.max==="")return true;
       if(isDay){const t=day(r[c]);return t!==""&&(!f.min||t>=f.min)&&(!f.max||t<=f.max)}
-      const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}])}
+      const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}]);
+  };
+  addSearch(ctx?ctx.search:$("search").value);
+  for(const c of names)addField(c,active?.[c]);
+  // Each Canvas visual owns its serialized filters; never modify the Report or another visual.
+  addSearch(s?.canvasFilters?.search);
+  for(const f of s?.canvasFilters?.fields||[])addField(f.column,f);
   const point=chartPointFilter(s,ctx);if(point){const selected=new Set(point.values);out.push([point.x,r=>selected.has(cellKey(r[point.x]))])}
   return out;
 }
@@ -353,7 +361,8 @@ function externalChartTooltip({chart,tooltip}){
   const anchor={x:r.left+tooltip.caretX*sx,y:r.top+tooltip.caretY*sy};
   if(!Number.isFinite(anchor.x)||!Number.isFinite(anchor.y)||anchor.x<viewport.left-8||anchor.x>viewport.right+8||anchor.y<viewport.top-8||anchor.y>viewport.bottom+8){hideChartTooltip(chart);return}
   const plot=a?{left:r.left+a.left*sx,right:r.left+a.right*sx,top:r.top+a.top*sy,bottom:r.top+a.bottom*sy}:r;
-  if(!biTipNode){biTipNode=el("div",{className:"bi-chart-tooltip",hidden:true});biTipNode.setAttribute("aria-hidden","true");document.body.append(biTipNode)}
+  if(!biTipNode){biTipNode=el("div",{className:"bi-chart-tooltip",hidden:true});biTipNode.setAttribute("aria-hidden","true")}
+  const tipParent=chart.canvas.closest?.("dialog[open]")||document.body;if(biTipNode.parentNode!==tipParent)tipParent.append(biTipNode);
   const node=biTipNode,parts=[];
   const add=(lines,cls="",color=null)=>{for(const line of lines||[])parts.push({text:String(line),cls,color})};
   add(tooltip.title,"bi-tip-title");add(tooltip.beforeBody);
