@@ -97,9 +97,9 @@ function recommendedAgg(c,rows=raw,meta=rows===raw?model:{}){
 }
 function changeVisualMetric(s,y,rows=raw,meta=rows===raw?model:{}){
   if(s.y===y)return;
-  s.y=y;if(!(rows===raw&&model.m[y]))s.agg=recommendedAgg(y,rows,meta);
+  s.y=y;if(!meta?.m?.[y])s.agg=recommendedAgg(y,rows,meta);
 }
-const isRatioMetric=(s,rows=raw,meta=rows===raw?model:{})=>!(rows===raw&&model.m[s.y])&&!["count","countd"].includes(s.agg)&&columnMetadata(s.y,rows,meta).ratio;
+const isRatioMetric=(s,rows=raw,meta=rows===raw?model:{})=>!meta?.m?.[s.y]&&!["count","countd"].includes(s.agg)&&columnMetadata(s.y,rows,meta).ratio;
 const measures=()=>numeric().filter(c=>!isId(c)&&!mostly(c,day)).sort((a,b)=>/ยอด|ขาย|กำไร|sales|profit/i.test(b)-/ยอด|ขาย|กำไร|sales|profit/i.test(a));
 function suggest(){
   const m=measures(),date=cols.find(c=>mostly(c,day)||raw.every(r=>MONTHS.includes(String(r[c]))));
@@ -197,20 +197,20 @@ function buildFilters(old){
     more.onclick=()=>{limit+=200;show()};q.oninput=()=>{limit=200;show()};show();box.append(q,list,more);return box;
   }));
 }
-const base=()=>$("dedupe").checked?[...new Map(raw.map(r=>[JSON.stringify(r),r])).values()]:raw;
-function flt(s){
-  const word=$("search").value.trim().toLowerCase(),out=[];
-  if(word)out.push([null,r=>cols.some(c=>cellKey(r[c]).toLowerCase().includes(word))]);
-  for(const c of cols){const f=filters[c];if(!f||(!f.set.size&&f.min===""&&f.max===""))continue;
-    const isDay=(f.min!==""||f.max!=="")&&mostly(c,day);
+const base=ctx=>{const rows=ctx?ctx.rows:raw;return (ctx?ctx.dedupe:$("dedupe").checked)?[...new Map(rows.map(r=>[JSON.stringify(r),r])).values()]:rows};
+function flt(s,ctx){
+  const rows=ctx?ctx.rows:raw,names=ctx?ctx.cols:cols,active=ctx?ctx.filters:filters,word=String(ctx?ctx.search||"":$("search").value).trim().toLowerCase(),out=[];
+  if(word)out.push([null,r=>names.some(c=>cellKey(r[c]).toLowerCase().includes(word))]);
+  for(const c of names){const filter=active?.[c];if(!filter)continue;const f={set:new Set(filter.set||[]),min:filter.min??"",max:filter.max??""};if(!f.set.size&&f.min===""&&f.max==="")continue;
+    const vals=rows.map(r=>r[c]).filter(v=>!blank(v)),isDay=(f.min!==""||f.max!=="")&&vals.length>0&&vals.filter(day).length>=vals.length*.8;
     out.push([c,r=>{if(f.set.size&&!f.set.has(cellKey(r[c])))return false;
       if(f.min===""&&f.max==="")return true;
       if(isDay){const t=day(r[c]);return t!==""&&(!f.min||t>=f.min)&&(!f.max||t<=f.max)}
       const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}])}
-  const point=chartPointFilter(s);if(point){const selected=new Set(point.values);out.push([point.x,r=>selected.has(cellKey(r[point.x]))])}
+  const point=chartPointFilter(s,ctx);if(point){const selected=new Set(point.values);out.push([point.x,r=>selected.has(cellKey(r[point.x]))])}
   return out;
 }
-const data=(s)=>{const f=flt(s);return base().filter(r=>f.every(p=>p[1](r)))};
+const data=(s,ctx)=>{const f=flt(s,ctx);return base(ctx).filter(r=>f.every(p=>p[1](r)))};
 const presenting=()=>document.body.classList.contains("present");
 const fit=()=>{$("grid").style.height=presenting()?Math.max(innerHeight-90,...specs.map(s=>s.pos?s.pos.y+s.pos.h+20:0))+"px":""};
 let zTop=1,locked=false,snap=false;
@@ -244,8 +244,8 @@ function setPresent(on){
 }
 const bucket=(v,s)=>{const t=s.bucket?day(v):"";if(!t)return cellKey(v);
   return s.bucket==="day"?t:s.bucket==="year"?t.slice(0,4):s.bucket==="month"?t.slice(0,7):t.slice(0,4)+"-Q"+Math.ceil(Number(t.slice(5,7))/3)};
-function calc(rows,s,f){
-  if(model.m[s.y])return evalM(s.y,f||flt(s),rows);
+function calc(rows,s,f,ctx){
+  if((ctx?.model||model).m?.[s.y])return evalM(s.y,f||flt(s,ctx),rows,ctx);
   if(s.agg==="count")return rows.length;
   if(s.agg==="countd")return new Set(rows.map(r=>cellKey(r[s.y])).filter(v=>v!=="")).size;
   const v=rows.map(r=>num(r[s.y])).filter(Number.isFinite);
@@ -254,30 +254,30 @@ function calc(rows,s,f){
   if(s.agg==="max")return v.reduce((a,b)=>Math.max(a,b));
   const sum=sumFinite(v);const result=s.agg==="avg"?sum/v.length:sum;return Number.isFinite(result)?result:null;
 }
-function group(d,s){
-  const m=new Map(),f=flt(s);
+function group(d,s,ctx){
+  const m=new Map(),f=flt(s,ctx),namesOfCols=ctx?.cols||cols;
   for(const r of d){const k=bucket(r[s.x],s);if(!m.has(k))m.set(k,[]);m.get(k).push(r)}
   const groupFilter=k=>[...f,[s.x,r=>bucket(r[s.x],s)===k]];
-  const out=[...m].map(([k,rows])=>[k,calc(rows,s,groupFilter(k)),rows]);
+  const out=[...m].map(([k,rows])=>[k,calc(rows,s,groupFilter(k),ctx),rows]);
   if(s.sort==="value"||s.sort==="valueAsc"){
     const dir=s.sort==="valueAsc"?1:-1;
     out.sort((a,b)=>{const av=typeof a[1]==="number"&&Number.isFinite(a[1]),bv=typeof b[1]==="number"&&Number.isFinite(b[1]);
       return av&&bv?dir*(a[1]-b[1])||order(a[0],b[0]):av?-1:bv?1:order(a[0],b[0])});
   }else if(s.sort!=="none")out.sort((a,b)=>order(a[0],b[0]));
-  const split=s.series&&cols.includes(s.series)&&SPLIT.includes(s.type);
+  const split=s.series&&namesOfCols.includes(s.series)&&SPLIT.includes(s.type);
   const all=split?[...new Set(d.map(r=>cellKey(r[s.series])))].sort(order):[],names=split?all.slice(0,all.length>12?11:12):[null];
   const OTHER=Symbol();if(all.length>12)names.push(OTHER);
   const named=new Set(names),matches=(r,name)=>{const v=cellKey(r[s.series]);return name===OTHER?!named.has(v):v===name};
   if(!names.length)names.push(null);
   const partitions=split?out.map(p=>{const parts=new Map();for(const r of p[2]){const v=cellKey(r[s.series]),key=named.has(v)?v:OTHER;if(!parts.has(key))parts.set(key,[]);parts.get(key).push(r)}return parts}):[];
-  return [out.map(p=>p[0]),names.map(name=>({name:name===OTHER?"อื่นๆ (รวมหมวดที่เหลือ)":name,data:name===null?out.map(p=>p[1]):out.map((p,i)=>calc(partitions[i].get(name)||[],s,[...groupFilter(p[0]),[s.series,r=>matches(r,name)]]))}))];
+  return [out.map(p=>p[0]),names.map(name=>({name:name===OTHER?"อื่นๆ (รวมหมวดที่เหลือ)":name,data:name===null?out.map(p=>p[1]):out.map((p,i)=>calc(partitions[i].get(name)||[],s,[...groupFilter(p[0]),[s.series,r=>matches(r,name)]],ctx))}))];
 }
 // Display modes act on the plotted aggregate values, never on the source rows.
 const isStack100=s=>s.type==="stackcol100"||s.type==="stackbar100";
-function seriesWarning(s,rows=raw){
+function seriesWarning(s,rows=raw,ctx){
   if(!SPLIT.includes(s.type))return s.series?"กราฟชนิดนี้ไม่แสดงหลายซีรีส์ แต่เก็บตัวเลือกแยกตามไว้":"";
   if(s.series&&s.series===s.x)return "แยกตามซ้ำกับแกน: แต่ละกลุ่มอาจมีเพียงซีรีส์เดียว"+(isStack100(s)?" และมีค่า 100%":"");
-  if(s.series&&!cols.includes(s.series))return "ไม่พบคอลัมน์แยกตามในตารางนี้";
+  if(s.series&&!(ctx?.cols||cols).includes(s.series))return "ไม่พบคอลัมน์แยกตามในตารางนี้";
   if(!isStack100(s))return "";
   if(!s.series)return "กราฟซ้อน 100% ไม่ได้เลือกแยกตาม: แต่ละแท่งที่มีค่าไม่เป็นศูนย์จะเป็น 100%";
   if(!rows.length)return "ไม่มีข้อมูลหลังกรอง";
@@ -287,8 +287,8 @@ function seriesWarning(s,rows=raw){
 const displayMode=s=>isStack100(s)?"stack100":(["total","max"].includes(s.displayMode)?s.displayMode:"actual");
 const displayModes=[["actual","ค่าจริง"],["total","% of Total — เทียบผลรวม"],["max","% of Max — เทียบค่าสูงสุด"]];
 const targetKey=s=>displayMode(s)==="total"?"targetTotal":displayMode(s)==="max"?"targetMax":"target";
-function displayData(d,s){
-  const [sourceLabels,sourceSets]=group(d,s),mode=displayMode(s);
+function displayData(d,s,ctx){
+  const [sourceLabels,sourceSets]=group(d,s,ctx),mode=displayMode(s);
   if(mode==="actual")return {labels:sourceLabels,sets:sourceSets,actual:sourceSets,mode,warning:""};
   let labels=sourceLabels,actual=sourceSets,sets=sourceSets.map(g=>({...g,data:[...g.data]})),warning="";
   const numbers=sourceSets.flatMap(g=>g.data.filter(Number.isFinite));
@@ -313,9 +313,9 @@ function displayData(d,s){
 }
 const valueFormat=v=>Number.isFinite(v)?v.toLocaleString("th-TH",{maximumFractionDigits:2}):"–";
 const ratioFormat=v=>Number.isFinite(v)?valueFormat(v*100)+"%":"–";
-function chartScales(s,mode){
+function chartScales(s,mode,ctx){
   const stacked=ST.includes(s.type),scales=stacked?{x:{stacked:true},y:{stacked:true}}:{};
-  if((mode==="actual"&&!isRatioMetric(s))||["pie","doughnut"].includes(s.type))return scales;
+  if((mode==="actual"&&!isRatioMetric(s,ctx?.rows||raw,ctx?.model||model))||["pie","doughnut"].includes(s.type))return scales;
   const axis=["radar","polarArea"].includes(s.type)?"r":HB.includes(s.type)?"x":"y";
   scales[axis]={...scales[axis],ticks:{callback:v=>mode==="actual"?ratioFormat(Number(v)):valueFormat(Number(v))+"%"}};
   return scales;
@@ -388,8 +388,8 @@ function installChartTooltip(){
 }
 if(typeof Chart!=="undefined"&&Chart.Tooltip?.positioners)installChartTooltip();
 
-function percentTooltip(mode,actual,s){
-  const rate=s&&isRatioMetric(s);if(mode==="actual"&&!rate)return {};
+function percentTooltip(mode,actual,s,sourceCtx){
+  const rate=s&&isRatioMetric(s,sourceCtx?.rows||raw,sourceCtx?.model||model);if(mode==="actual"&&!rate)return {};
   return {callbacks:{label:ctx=>{
     const raw=actual[ctx.datasetIndex]?.data[ctx.dataIndex],v=ctx.raw,caption=ctx.dataset.label?ctx.dataset.label+": ":"";
     if(mode==="actual")return caption+ratioFormat(v);
@@ -398,10 +398,10 @@ function percentTooltip(mode,actual,s){
 }
 // Summarize the currently selected plot. Calculate its overall metric directly on
 // filtered rows (never add averages, distinct counts or ratios from individual groups).
-function chartSummary(rows,s,plot){
+function chartSummary(rows,s,plot,ctx){
   const aggNames={sum:"ผลรวม",avg:"ค่าเฉลี่ย",count:"จำนวนแถว",countd:"นับไม่ซ้ำ",min:"ต่ำสุด",max:"สูงสุด"};
-  const aggregateLabel=model.m[s.y]?s.y:s.agg==="count"?"จำนวนแถว":(aggNames[s.agg]||"ผลรวม")+" "+s.y;
-  const aggregate=calc(rows,s),pct=plot.mode!=="actual",ratio=isRatioMetric(s);
+  const aggregateLabel=(ctx?.model||model).m?.[s.y]?s.y:s.agg==="count"?"จำนวนแถว":(aggNames[s.agg]||"ผลรวม")+" "+s.y;
+  const aggregate=calc(rows,s,undefined,ctx),pct=plot.mode!=="actual",ratio=isRatioMetric(s,ctx?.rows||raw,ctx?.model||model);
   let lo=null,hi=null;
   for(const series of plot.sets){
     series.data.forEach((value,i)=>{
@@ -430,15 +430,15 @@ function renderChartSummary(summary){
 }
 const snapshot=()=>({search:$("search").value,filters:Object.fromEntries(Object.entries(filters).map(([c,f])=>[c,{set:[...f.set],min:f.min,max:f.max}]))});
 // Each visual owns its click filter; report-wide Filters remain independent.
-function chartPointFilter(s){
+function chartPointFilter(s,ctx){
   const p=s?.pointFilter;
-  return p&&p.x===s.x&&(p.bucket||"")===(s.bucket||"")&&cols.includes(p.x)&&Array.isArray(p.values)&&p.values.length?p:null;
+  return p&&p.x===s.x&&(p.bucket||"")===(s.bucket||"")&&(ctx?.cols||cols).includes(p.x)&&Array.isArray(p.values)&&p.values.length?p:null;
 }
-function toggleChartPoint(s,label){
-  if(!cols.includes(s.x))return false;
-  const values=[...new Set(raw.filter(r=>bucket(r[s.x],s)===label).map(r=>cellKey(r[s.x])))];
+function toggleChartPoint(s,label,ctx){
+  if(!(ctx?.cols||cols).includes(s.x))return false;
+  const values=[...new Set((ctx?.rows||raw).filter(r=>bucket(r[s.x],s)===label).map(r=>cellKey(r[s.x])))];
   if(!values.length)return false;
-  const previous=chartPointFilter(s)?.values||[],same=previous.length===values.length&&values.every(v=>previous.includes(v));
+  const previous=chartPointFilter(s,ctx)?.values||[],same=previous.length===values.length&&values.every(v=>previous.includes(v));
   if(same)delete s.pointFilter;else s.pointFilter={x:s.x,bucket:s.bucket||"",values};
   return true;
 }

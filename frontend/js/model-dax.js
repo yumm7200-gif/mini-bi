@@ -1,6 +1,6 @@
 let model={m:{},c:{},t:{},r:[],h:[],d:[]};
 const vis=c=>!model.h.includes(c);
-function parse(src){
+function parse(src,ctx){
   const re=/\s*(?:("(?:[^"]|"")*")|(\d+(?:\.\d+)?)|\[([^\]]*)\]|('[^']*')|([\p{L}_][\p{L}\p{M}\p{N}_]*)|(<>|<=|>=|&&|\|\||[-+*\/&=<>(),]))/uy,t=[];
   src=src.replace(/(\/\/|--).*$/gm,"").trim();
   while(re.lastIndex<src.length){const at=re.lastIndex,m=re.exec(src);if(!m)throw Error("อ่านสูตรไม่ได้ที่: "+src.slice(at,at+15));
@@ -12,7 +12,7 @@ function parse(src){
     if(is("-")){p++;return["bin","-",["num",0],unary()]}
     const [k,v]=t[p++]||[];
     if(k==="num")return["num",+v];if(k==="str")return["num",v.slice(1,-1).replace(/""/g,'"')];
-    const qual=T=>{const r=unary();if(cols.includes(T+"."+r[1]))r[1]=T+"."+r[1];return r};
+    const qual=T=>{const r=unary();if((ctx?.cols||cols).includes(T+"."+r[1]))r[1]=T+"."+r[1];return r};
     if(k==="ref")return["ref",v];if(k==="tbl")return t[p]?.[0]==="ref"?qual(v.slice(1,-1)):["tbl"];
     if(v==="("){const e=bin(0);need(")");return e}
     if(k!=="id")throw Error("สูตรไม่สมบูรณ์");
@@ -23,24 +23,24 @@ function parse(src){
   const tree=top();if(p<t.length)throw Error("มีส่วนเกินหลัง: "+t[p][1]);return tree;
 }
 const val=v=>blank(v)?null:typeof v==="string"&&/^0\d/.test(v.trim())?v:isNaN(num(v))?v:num(v);
-const apply=f=>base().filter(r=>f.every(p=>p[1](r)));
+const apply=(f,ctx)=>base(ctx).filter(r=>f.every(p=>p[1](r)));
 let depth=0;
 function run(n,e){
-  const [k,a,b,c]=n,go=(x,o)=>run(x,o?{...e,...o}:e);
+  const [k,a,b,c]=n,sourceModel=e.ctx?.model||model,sourceCols=e.ctx?.cols||cols,go=(x,o)=>run(x,o?{...e,...o}:e);
   if(k==="num")return a;
   if(k==="tbl")return e.rows;
   if(k==="let"){const vars={...e.vars};for(const [name,x] of a)vars[name]=go(x,{vars});return go(b,{vars})}
   if(k==="var")return a in (e.vars||{})?e.vars[a]:e.rows;
   if(k==="ref"){
-    if(model.m[a]){const f=e.row?[...e.f,[null,r=>r===e.row]]:e.f;return measure(a,f,e.row?apply(f):e.rows)}
-    if(!cols.includes(a))throw Error("ไม่พบคอลัมน์หรือเมชเชอร์ ["+a+"]");
+    if(sourceModel.m?.[a]){const f=e.row?[...e.f,[null,r=>r===e.row]]:e.f;return measure(a,f,e.row?apply(f,e.ctx):e.rows,e.ctx)}
+    if(!sourceCols.includes(a))throw Error("ไม่พบคอลัมน์หรือเมชเชอร์ ["+a+"]");
     if(!e.row)throw Error("["+a+"] ต้องอยู่ในฟังก์ชันรวม เช่น SUM(["+a+"])");
     return val(e.row[a]);
   }
   if(k==="bin"){const x=go(b),y=go(c);
     switch(a){case"+":return x+y;case"-":return x-y;case"*":return x*y;case"/":return y?x/y:null;case"&":return String(x??"")+String(y??"");
       case"=":return x===y;case"<>":return x!==y;case"<":return x<y;case">":return x>y;case"<=":return x<=y;case">=":return x>=y;case"&&":return !!(x&&y);default:return !!(x||y)}}
-  const x=i=>go(b[i]),col=()=>{if(b[0]?.[0]!=="ref")throw Error(a+" ต้องการชื่อคอลัมน์");if(!cols.includes(b[0][1]))throw Error("ไม่พบคอลัมน์ ["+b[0][1]+"]");return b[0][1]};
+  const x=i=>go(b[i]),col=()=>{if(b[0]?.[0]!=="ref")throw Error(a+" ต้องการชื่อคอลัมน์");if(!sourceCols.includes(b[0][1]))throw Error("ไม่พบคอลัมน์ ["+b[0][1]+"]");return b[0][1]};
   const nums=list=>list.filter(v=>typeof v==="number"&&Number.isFinite(v)),sum=sumFinite;
   const agg=(f,v)=>f==="COUNT"?v.length:!v.length?null:f==="SUM"?sum(v):f==="AVERAGE"?sum(v)/v.length:v.reduce((p,q)=>Math[f.toLowerCase()](p,q));
   if(["SUM","AVERAGE","MIN","MAX","COUNT"].includes(a)){const c=col();return agg(a,nums(e.rows.map(r=>val(r[c]))))}
@@ -48,7 +48,7 @@ function run(n,e){
   if(a==="COUNTA"||a==="DISTINCTCOUNT"){const c=col(),v=e.rows.map(r=>blank(r[c])?null:r[c]);return a==="COUNTA"?v.filter(x=>x!==null).length:v.length?new Set(v).size:null}
   if(a==="COUNTROWS")return x(0).length;
   if(a==="FILTER")return x(0).filter(row=>go(b[1],{row}));
-  if(a==="ALL"){if(!b.length||b[0][0]!=="ref")return base();const c=col();return apply(e.f.filter(p=>p[0]!==c))}
+  if(a==="ALL"){if(!b.length||b[0][0]!=="ref")return base(e.ctx);const c=col();return apply(e.f.filter(p=>p[0]!==c),e.ctx)}
   if(a==="CALCULATE"){
     let f=e.row?[...e.f,[null,r=>r===e.row]]:[...e.f];const add=[];
     for(const q of b.slice(1)){
@@ -56,10 +56,10 @@ function run(n,e){
       else if(q[1]==="FILTER"){
         const t0=q[2][0];
         if(t0?.[0]==="call"&&(t0[1]==="ALL"||t0[1]==="REMOVEFILTERS")){const c0=t0[2][0]?.[0]==="ref"&&t0[2][0][1];f=c0?f.filter(p=>p[0]!==c0):[]}
-        const set=new Set(go(q,{f,rows:apply(f)}));add.push([null,r=>set.has(r)])}
-      else{const find=t=>Array.isArray(t)?t[0]==="ref"&&cols.includes(t[1])?t[1]:t.map(find).find(Boolean):null,c=find(q);
+        const set=new Set(go(q,{f,rows:apply(f,e.ctx)}));add.push([null,r=>set.has(r)])}
+      else{const find=t=>Array.isArray(t)?t[0]==="ref"&&sourceCols.includes(t[1])?t[1]:t.map(find).find(Boolean):null,c=find(q);
         f=f.filter(p=>p[0]!==c);add.push([c,row=>go(q,{row})])}}
-    f=[...f,...add];return go(b[0],{f,rows:apply(f),row:null});
+    f=[...f,...add];return go(b[0],{f,rows:apply(f,e.ctx),row:null});
   }
   if(a==="IF")return x(0)?x(1):b[2]?x(2):null;
   if(a==="SWITCH"){const v=x(0);let i=1;for(;i+1<b.length;i+=2)if(x(i)===v)return x(i+1);return i<b.length?x(i):null}
@@ -71,8 +71,8 @@ function run(n,e){
   if(!F[a])throw Error("ยังไม่รองรับฟังก์ชัน "+a);
   return F[a](...b.map((_,i)=>x(i)));
 }
-function measure(name,f,rows){if(depth>30)throw Error("สูตรอ้างอิงวนกัน");depth++;try{return run(parse(model.m[name]),{f,rows})}finally{depth--}}
-const evalM=(n,f,rows)=>{try{const v=measure(n,f,rows);return typeof v==="number"&&!Number.isFinite(v)?null:v}catch{return null}};
+function measure(name,f,rows,ctx){if(depth>30)throw Error("สูตรอ้างอิงวนกัน");depth++;try{return run(parse((ctx?.model||model).m[name],ctx),{f,rows,ctx})}finally{depth--}}
+const evalM=(n,f,rows,ctx)=>{try{const v=measure(n,f,rows,ctx);return typeof v==="number"&&!Number.isFinite(v)?null:v}catch{return null}};
 function applyCols(){
   for(const r of raw)for(const n of model.d)delete r[n];
   model.d=[];
