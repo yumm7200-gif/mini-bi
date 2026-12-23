@@ -302,7 +302,7 @@ const data=(s,ctx)=>{const f=flt(s,ctx);return base(ctx).filter(r=>f.every(p=>p[
 const presenting=()=>document.body.classList.contains("present");
 const fit=()=>{$("grid").style.height=presenting()?Math.max(innerHeight-90,...specs.map(s=>s.pos?s.pos.y+s.pos.h+20:0))+"px":""};
 let zTop=1,locked=false,snap=false;
-const ro=new ResizeObserver(list=>{for(const en of list){const c=en.target,s=c._s;if(!s||!c.isConnected||!presenting())continue;
+const ro=new ResizeObserver(list=>{for(const en of list){const c=en.target,s=c._s;if(!s||!c.isConnected||!presenting()||matchMedia("(max-width: 1000px)").matches)continue;
   const nw=c.offsetWidth,nh=c.offsetHeight;if(nw&&(nw!==Math.round(s.pos.w)||nh!==s.pos.h)){s.pos.w=nw;s.pos.h=nh;fit();queueSave()}}});
 function place(card,grip,s,i){
   const grid=$("grid"),w=grid.clientWidth,half=w>700?w/2:w,head=grip.parentElement;
@@ -612,7 +612,7 @@ function draw(){
     card._display=mode=>{if(!isActiveChart(card,s)||!displayModes.some(([v])=>v===mode)||isStack100(s)||s.displayMode===mode)return;s.displayMode=mode;paint()};
     card._sort=value=>{if(!isActiveChart(card,s)||!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};
     card.addEventListener("pointerdown",()=>pick(s.chartId));card.addEventListener("focusin",()=>pick(s.chartId));
-    if(presenting())place(card,grip,s,i);
+    if(presenting()&&!matchMedia("(max-width: 1000px)").matches)place(card,grip,s,i);
     paint(false);
   });
   fit();queueSave();
@@ -685,6 +685,8 @@ $("export").onclick=()=>{
   const csv=[cols,...data().map(r=>cols.map(c=>r[c]))].map(r=>r.map(cell).join(",")).join("\r\n");
   const a=el("a",{href:URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"})),download:"filtered.csv"});a.click();URL.revokeObjectURL(a.href);
 };
+matchMedia("(max-width: 1000px)").addEventListener("change",()=>{if(presenting())draw()});
 $("exit").onclick=()=>setPresent(false);
 $("reset").onclick=()=>{specs.forEach(p=>delete p.pos);draw();queueSave()};
 addEventListener("keydown",e=>{if(e.key==="Escape"&&presenting())setPresent(false)});
+

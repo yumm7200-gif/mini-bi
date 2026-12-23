@@ -3,7 +3,7 @@ const SZ=[[1280,720,"16:9 (1280×720)"],[1024,768,"4:3 (1024×768)"],[800,800,"1
  blank=()=>({size:[1280,720],bg:"#ffffff",pages:[{items:[]}],cur:0}),uid=()=>Math.random().toString(36).slice(2,9),
  PAL=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
 const M=new Set();let LY=false;
-let cv=blank(),name="",S=null,K=1,P=false,T,dirty=false,selChart,selKpiChart,selFile,selTable,selBoard,fi,railObserver,cvFiles=[],boardMode="shared",boardSeq=0;
+let cv=blank(),name="",S=null,K=1,P=false,T,dirty=false,selChart,selKpiChart,selFile,selTable,selBoard,fi,railObserver,cvFiles=[],boardMode="shared",boardSeq=0,zoomFactor=1,panMode=false;
 const V=()=>$("canvasview"),stage=()=>$("cvstage"),pg=()=>cv.pages[cv.cur].items,cur=()=>pg().find(i=>i.id===S);
 const cdb=async(m,f)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction("canvas",m),q=f(t.objectStore("canvas"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const SHARED_BOARD="\u0000mini-bi-combined";
@@ -244,7 +244,7 @@ const handles=(d,it)=>{if(it.t==="connector"){connectorHandles(d,it);return}(it.
     g.onpointerup=g.onpointercancel=()=>{g.onpointermove=g.onpointerup=g.onpointercancel=null;if(it.t==="chart"&&it.spec.type==="card")upd(it);save();syncPages()}};
   d.append(g)})};
 const down=(e,it,d)=>{
-  if(P||e.button>0||e.target.closest(".h")||d.querySelector("[contenteditable=true]"))return;
+  if(P||panMode&&matchMedia("(max-width: 1000px)").matches||e.button>0||e.target.closest(".h")||d.querySelector("[contenteditable=true]"))return;
   e.preventDefault();if(e.ctrlKey||e.metaKey||e.shiftKey){toggle(it);return}
   if(M.has(it.id)){S=it.id;mark()}else pick(it.id);
   if(it.lock)return;d.setPointerCapture(e.pointerId);
@@ -274,8 +274,12 @@ function upd(it){const o=stage().querySelector(`[data-id="${it.id}"]`);if(!o)ret
 function pick(id){M.clear();const t=pg().find(i=>i.id===id);if(t)mates(t).forEach(i=>M.add(i));
   stage().querySelectorAll(".cvi.sel").forEach(x=>{x.classList.remove("sel");x.querySelectorAll(".h").forEach(h=>h.remove())});S=id;
   const it=cur(),n=it&&stage().querySelector(`[data-id="${id}"]`);if(n){n.classList.add("sel");if(!it.lock)handles(n,it)}mark()}
-function fit(){const [W,H]=cv.size,aw=P?innerWidth:Math.max(1,$("cvwrap").clientWidth-26);K=P?Math.min(aw/W,innerHeight/H):Math.min(1,aw/W);
-  const z=$("cvsizer");z.style.width=W*K+"px";z.style.height=H*K+"px";stage().style.cssText=`width:${W}px;height:${H}px;transform:scale(${K});background:${cv.bg}`}
+// View-only zoom never changes slide coordinates or saved chart data.
+function canvasZoomScale(W,H,aw,ah,presenting,factor){return presenting?Math.min(aw/W,ah/H):Math.min(1,aw/W)*factor}
+function fit(){const [W,H]=cv.size,wrap=$("cvwrap"),compact=matchMedia("(max-width: 1000px)").matches,aw=P?innerWidth:Math.max(1,wrap.clientWidth-(compact?12:26));K=canvasZoomScale(W,H,aw,innerHeight,P,compact?zoomFactor:1);
+  const z=$("cvsizer");z.style.width=W*K+"px";z.style.height=H*K+"px";stage().style.cssText=`width:${W}px;height:${H}px;transform:scale(${K});background:${cv.bg}`;const label=$("cv-zoom-value");if(label)label.textContent=Math.round(K*100)+"%";
+}
+function changeCanvasZoom(factor){const wrap=$("cvwrap");zoomFactor=Math.max(1,Math.min(6,factor));const x=(wrap.scrollLeft+wrap.clientWidth/2)/K,y=(wrap.scrollTop+wrap.clientHeight/2)/K;fit();wrap.scrollLeft=Math.max(0,x*K-wrap.clientWidth/2);wrap.scrollTop=Math.max(0,y*K-wrap.clientHeight/2)}
 function render(){const st=stage();st.querySelectorAll(".chart").forEach(c=>c._ch?.destroy());st.replaceChildren(...pg().map(i=>mk(i)));st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync()}
 const go=i=>{cv.cur=i;S=null;M.clear();save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
 const add=it=>{M.clear();const n=pg().length%8*30;Object.assign(it,{id:uid(),x:60+n,y:60+n});pg().push(it);S=it.id;save();render()};
@@ -320,12 +324,12 @@ function pagePreview(page){
 }
 function syncPages(){
   const q=$("cvpages");if(!q)return;
-  const top=q.scrollTop,head=el("div",{className:"cv-page-head"}),plus=btn("+",()=>{cv.pages.push({items:[]});go(cv.pages.length-1)});plus.title="เพิ่มหน้า";plus.setAttribute("aria-label","เพิ่มหน้ากระดาษ");
+  const top=q.scrollTop,left=q.scrollLeft,head=el("div",{className:"cv-page-head"}),plus=btn("+",()=>{cv.pages.push({items:[]});go(cv.pages.length-1)});plus.title="เพิ่มหน้า";plus.setAttribute("aria-label","เพิ่มหน้ากระดาษ");
   head.append(el("strong",{textContent:"หน้ากระดาษ"}),plus);
   q.replaceChildren(head,...cv.pages.map((page,i)=>{
     const b=el("button",{className:"cv-page",onclick:()=>go(i),title:"หน้า "+(i+1),type:"button"});b.setAttribute("aria-pressed",i===cv.cur);b.setAttribute("aria-label","หน้า "+(i+1));
     b.append(el("span",{className:"cv-page-number",textContent:String(i+1)}),pagePreview(page));return b;
-  }));q.scrollTop=top;
+  }));q.scrollTop=top;q.scrollLeft=left;
 }
 function sync(){
   layers();
@@ -636,9 +640,13 @@ function ui(){
 
   const nav=el("div",{id:"cvnav"});nav.append(btn("‹",()=>cv.cur>0&&go(cv.cur-1)),el("span",{id:"cvpn"}),btn("›",()=>cv.cur<cv.pages.length-1&&go(cv.cur+1)),
     Object.assign(btn("ล้างตัวกรองจากการคลิก",()=>{for(const i of pg())if(i.t==="chart")delete i.spec.pointFilter;save();render()}),{id:"cvclr"}),btn("✕ ออก",()=>present(false)));
-  const w=el("div",{id:"cvwrap"}),z=el("div",{id:"cvsizer"}),st=el("div",{id:"cvstage"});V().querySelector("#cvlayers")?.remove();document.body.append(...($("cvlayers")?[]:[el("aside",{id:"cvlayers",hidden:true})]));st.onpointerdown=e=>{if(e.target===st&&!P)pick(null)};
+  const w=el("div",{id:"cvwrap"}),z=el("div",{id:"cvsizer"}),st=el("div",{id:"cvstage"});V().querySelector("#cvlayers")?.remove();document.body.append(...($("cvlayers")?[]:[el("aside",{id:"cvlayers",hidden:true})]));st.onpointerdown=e=>{if(e.target===st&&!P&&!panMode)pick(null)};
   w.oncontextmenu=e=>{if(P)return;e.preventDefault();pick(null);menu(e.clientX,e.clientY,false)};z.append(st);w.append(z);
   const workspace=el("div",{id:"cvworkspace"}),rail=el("aside",{id:"cvpages",ariaLabel:"หน้ากระดาษ"});workspace.append(rail,w);
+  const zoom=el("div",{id:"cv-mobile-zoom",ariaLabel:"ซูมและเลื่อนสไลด์"}),minus=btn("−",()=>changeCanvasZoom(zoomFactor/1.35)),plus=btn("+",()=>changeCanvasZoom(zoomFactor*1.35)),reset=btn("พอดี",()=>changeCanvasZoom(1)),pan=btn("เลื่อน",()=>{panMode=!panMode;w.classList.toggle("cv-pan-mode",panMode);pan.setAttribute("aria-pressed",String(panMode))});
+  minus.setAttribute("aria-label","ย่อสไลด์");plus.setAttribute("aria-label","ขยายสไลด์");pan.setAttribute("aria-pressed",String(panMode));w.classList.toggle("cv-pan-mode",panMode);
+  zoom.append(minus,el("span",{id:"cv-zoom-value",textContent:"100%"}),plus,reset,pan);workspace.insertBefore(zoom,w);
+
   v.replaceChildren(ribbon,workspace,nav,fi);show(tab);
   railObserver?.disconnect();railObserver=new ResizeObserver(()=>{v.style.setProperty("--cv-ribbon-height",ribbon.offsetHeight+"px");if(!v.hidden&&stage())fit()});railObserver.observe(ribbon);
 }
@@ -671,3 +679,4 @@ window.showCanvas=async()=>{
 let pending=null;
 window.cvSendTable=spec=>{pending=spec;openView("canvasview")};
 })();
+
