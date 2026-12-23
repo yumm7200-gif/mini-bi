@@ -550,7 +550,7 @@ function openChartPreview(spec,existing=null){
     const ctx=context();if(!ctx)return;
     const bag=draft.canvasFilters,search=el("input",{type:"search",value:bag.search||"",placeholder:"ค้นหาทุกคอลัมน์"});search.oninput=()=>{bag.search=search.value;schedule()};field(filtersPane,"ค้นหาข้อมูล",search);
     if(!draft.src.table){
-      const inherit=el("input",{type:"checkbox",checked:!!draft.src.report});inherit.onchange=()=>{draft.src.report=inherit.checked;buildFilters();schedule()};field(filtersPane,"ใช้ตัวกรองของ Report ต้นทาง",inherit)
+      const inherit=el("input",{type:"checkbox",checked:!!draft.src.report});inherit.onchange=()=>{draft.src.report=inherit.checked;buildFilters();schedule()};field(filtersPane,"ใช้การลบข้อมูลซ้ำของ Report ต้นทาง",inherit)
     }
     const activeList=el("div",{className:"cv-preview-active-filters"});
     const currentFilter=column=>bag.fields.find(f=>f.column===column);
