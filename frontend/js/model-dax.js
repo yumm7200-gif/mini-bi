@@ -76,14 +76,14 @@ const evalM=(n,f,rows)=>{try{const v=measure(n,f,rows);return typeof v==="number
 function applyCols(){
   for(const r of raw)for(const n of model.d)delete r[n];
   model.d=[];
-  model.r=model.r.filter(x=>model.t[x.table]&&x.from in raw[0]);
+  const baseNames=schemaColumns(raw);model.r=model.r.filter(x=>model.t[x.table]&&baseNames.includes(x.from));
   for(const {from,table,to} of model.r){
-    const map=new Map(model.t[table].map(r=>[String(r[to]),r])),names=Object.keys(model.t[table][0]).filter(c=>c!==to);
+    const map=new Map(model.t[table].map(r=>[String(r[to]),r])),names=schemaColumns(model.t[table]).filter(c=>c!==to);
     for(const c of names){const n=table+"."+c;model.d.push(n);for(const r of raw)r[n]=map.get(String(r[from]))?.[c]??""}
   }
-  model.d.push(...Object.keys(model.c));cols=Object.keys(raw[0]);for(const [n,src] of Object.entries(model.c)){try{const t=parse(src),v=raw.map(row=>run(t,{f:[],rows:raw,row})??"");raw.forEach((r,i)=>r[n]=v[i]);cols=Object.keys(raw[0])}catch(e){console.warn(n,e)}}cols=Object.keys(raw[0])}
+  model.d.push(...Object.keys(model.c));cols=schemaColumns(raw);for(const [n,src] of Object.entries(model.c)){try{const t=parse(src),v=raw.map(row=>run(t,{f:[],rows:raw,row})??"");raw.forEach((r,i)=>r[n]=v[i]);cols=schemaColumns(raw)}catch(e){console.warn(n,e)}}cols=schemaColumns(raw)}
 function refresh(){
-  const keep=snapshot();cols=Object.keys(raw[0]);applyCols();
+  const keep=snapshot();cols=schemaColumns(raw);applyCols();
   specs=specs.filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
   if(!specs.length)specs.push({x:cols[0],y:cols[0],agg:"count",type:"bar"});
   reconcileChartConfigs();
@@ -127,16 +127,16 @@ function tvType(rows,c,main){
   if(values.every(v=>Number.isFinite(num(v))))return "num";
   return "text";
 }
-function tvFormat(value,type){
+function tvFormat(value,type,ratio=false){
   if(value===null||value===undefined||value==="")return "";
-  if(type==="num"||type==="currency"){const n=num(value);if(Number.isFinite(n))return (type==="currency"?tvCurrency:tvNumber).format(n)}
+  if(type==="num"||type==="currency"){const n=num(value);if(Number.isFinite(n))return ratio&&type==="num"?ratioFormat(n):(type==="currency"?tvCurrency:tvNumber).format(n)}
   return String(value);
 }
 function tvApplyType(c,type){
   const fn=type==="text"?String:type==="date"?day:num;
   const next=raw.map(r=>r[c]===null||r[c]===undefined||r[c]===""?"":fn(r[c]));
   const bad=next.filter((v,i)=>raw[i][c]!==""&&raw[i][c]!==null&&raw[i][c]!==undefined&&(v===""||(typeof v==="number"&&!Number.isFinite(v)))).length;
-  const apply=()=>{raw.forEach((r,i)=>r[c]=typeof next[i]==="number"&&!Number.isFinite(next[i])?"":next[i]);model.types={...(model.types||{}),[c]:type};refresh();showData();};
+  const apply=()=>{const ratio=columnMetadata(c).ratio;raw.forEach((r,i)=>r[c]=typeof next[i]==="number"&&!Number.isFinite(next[i])?"":next[i]);model.types={...(model.types||{}),[c]:type};model.percentColumns=(model.percentColumns||[]).filter(n=>n!==c);if(type==="num"&&ratio)model.percentColumns.push(c);refresh();showData();};
   if(bad)tvDialog({title:"ยืนยันการเปลี่ยนชนิดข้อมูล",message:`${bad} ค่าแปลงไม่ได้และจะกลายเป็นค่าว่าง ดำเนินการต่อหรือไม่?`,action:"เปลี่ยนชนิด",onConfirm:()=>apply});else apply();
 }
 function renameCol(o){
@@ -148,6 +148,7 @@ function renameCol(o){
     for(const g of [model.m,model.c])for(const k in g)g[k]=g[k].split("["+o+"]").join("["+n+"]");
     if(Object.hasOwn(model.c,o)){model.c[n]=model.c[o];delete model.c[o]}
     if(model.types&&Object.hasOwn(model.types,o)){model.types[n]=model.types[o];delete model.types[o]}
+    if(Array.isArray(model.percentColumns))model.percentColumns=model.percentColumns.map(c=>c===o?n:c);
     for(const s of specs)for(const k of ["x","y","series"])if(s[k]===o)s[k]=n;
     kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}for(const s of specs)if(s.pointFilter?.x===o)s.pointFilter.x=n;
     refresh();return ()=>showData().then(()=>tvToast("เปลี่ยนชื่อคอลัมน์แล้ว"));
@@ -157,7 +158,7 @@ function tvDelete(c){
   if(cols.length<2){tvToast("ต้องเหลืออย่างน้อยหนึ่งคอลัมน์");return}
   tvDialog({title:"ยืนยันการลบคอลัมน์",message:`ลบ “${c}” ออกจากตารางนี้หรือไม่? กราฟและสูตรที่อ้างอิงคอลัมน์นี้อาจต้องปรับใหม่`,action:"ลบคอลัมน์",danger:true,onConfirm:()=>{
     if(cols.length<2)throw Error("ต้องเหลืออย่างน้อยหนึ่งคอลัมน์");
-    delete model.c[c];if(model.types)delete model.types[c];model.h=model.h.filter(n=>n!==c);raw.forEach(r=>delete r[c]);delete filters[c];refresh();return ()=>showData().then(()=>tvToast("ลบคอลัมน์แล้ว"));
+    delete model.c[c];if(model.types)delete model.types[c];if(Array.isArray(model.percentColumns))model.percentColumns=model.percentColumns.filter(n=>n!==c);model.h=model.h.filter(n=>n!==c);raw.forEach(r=>delete r[c]);delete filters[c];refresh();return ()=>showData().then(()=>tvToast("ลบคอลัมน์แล้ว"));
   }});
 }
 async function showData(){
@@ -170,9 +171,9 @@ function renderDataTable(all){
   const root=$("dataview"),keys=all.map(x=>x.file===current?(x.table?"m:"+x.table:"0"):x.file+"\u0001"+x.table);
   let i=keys.indexOf(tv.key);if(i<0){i=0;tv.key=keys[0]||"0";tv.page=0}
   const src=all[i];if(!src){root.replaceChildren(el("p",{className:"tv-empty",textContent:"ยังไม่มีข้อมูลในตาราง"}));return}
-  const main=tv.key==="0",names=main?cols:Object.keys(src.rows[0]||{}),rows=main?raw:src.rows;
+  const main=tv.key==="0",names=main?cols:schemaColumns(src.rows),rows=main?raw:src.rows;
   const pages=Math.max(1,Math.ceil(rows.length/tv.size));tv.page=Math.max(0,Math.min(tv.page,pages-1));
-  const from=tv.page*tv.size,to=Math.min(rows.length,from+tv.size),types=names.map(c=>tvType(rows,c,main));
+  const from=tv.page*tv.size,to=Math.min(rows.length,from+tv.size),types=names.map(c=>tvType(rows,c,main)),ratios=names.map(c=>columnMetadata(c,rows,src.meta||{}).ratio);
   const rerender=()=>renderDataTable(all),go=k=>{if(k<0||k>=all.length)return;tv.key=keys[k];tv.page=0;rerender();};
   const page=el("div",{className:"tv-editor"}),header=el("header",{className:"tv-header"}),left=el("div",{className:"tv-heading"}),titlewrap=el("div"),titleline=el("div",{className:"tv-titleline"});
   titleline.append(el("h1",{textContent:"จัดการข้อมูลตาราง"}),el("span",{className:"tv-badge",textContent:`${tvNumber.format(rows.length)} แถว · ${tvNumber.format(names.length)} คอลัมน์`}));
@@ -196,7 +197,7 @@ function renderDataTable(all){
     if(editable){const actions=el("div",{className:"tv-col-actions"});actions.append(tvButton("เปลี่ยนชื่อ",()=>renameCol(c),"tv-link"),tvButton("ลบ",()=>tvDelete(c),"tv-link tv-remove"));stack.append(actions)}
     th.append(stack);head.append(th);
   });thead.append(head);const tbody=el("tbody"),fragment=document.createDocumentFragment();
-  for(const r of rows.slice(from,to)){const tr=el("tr");names.forEach((c,k)=>tr.append(el("td",{className:types[k]==="num"||types[k]==="currency"?"tv-numeric":"",textContent:tvFormat(r[c],types[k])})));fragment.append(tr)}tbody.append(fragment);table.append(thead,tbody);wrap.append(table);
+  for(const r of rows.slice(from,to)){const tr=el("tr");names.forEach((c,k)=>tr.append(el("td",{className:types[k]==="num"||types[k]==="currency"?"tv-numeric":"",textContent:tvFormat(r[c],types[k],ratios[k])})));fragment.append(tr)}tbody.append(fragment);table.append(thead,tbody);wrap.append(table);
   const foot=el("div",{className:"tv-footer"});foot.append(el("span",{textContent:main?"คลิกเปลี่ยนชื่อหรือลบในหัวคอลัมน์เพื่อปรับโครงสร้างตาราง":"กำลังดูตารางอื่นแบบอ่านอย่างเดียว — เปิดไฟล์ต้นทางเพื่อแก้ไข"}),el("span",{textContent:"ตัวเลขจัดแนวชิดขวา"}));
   card.append(bar,wrap,foot);page.append(header,tabs,card);root.replaceChildren(page);
   const active=tablist.children[i];if(active&&tablist.scrollWidth>tablist.clientWidth)tablist.scrollLeft=Math.max(0,active.offsetLeft-tablist.offsetLeft-tablist.clientWidth/2+active.offsetWidth/2);
@@ -452,11 +453,8 @@ function mountPane(){
   updateSort();sorting.append(sortTitle,sortButtons);parts.push(sorting);
   if(vtab==="build"){
     const tg=el("div",{className:"tg"});
-    const allow100=canStack100(s);
-    TYPES.forEach(([v,n,d])=>{const locked=isStack100({type:v})&&!allow100,b=el("button",{title:locked?n+" — เลือกแยกตามก่อน":n,innerHTML:icon(d),disabled:locked,onclick:()=>{if(locked||!active())return;ts.value=v;repaint()}});b.setAttribute("aria-label",locked?n+" (ต้องเลือกแยกตามก่อน)":n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
-    for(const o of ts.options)o.disabled=isStack100({type:o.value})&&!allow100;
+    TYPES.forEach(([v,n,d])=>{const b=el("button",{title:n,innerHTML:icon(d),onclick:()=>{if(!active())return;ts.value=v;repaint()}});b.setAttribute("aria-label",n);b.setAttribute("aria-pressed",v===s.type);tg.append(b)});
     parts.push(tg);
-    if(!allow100)parts.push(el("p",{className:"visual-display-hint",textContent:"กราฟซ้อน 100%: เลือกแยกตามคอลัมน์ที่ต่างจากแกนและมีอย่างน้อย 2 กลุ่ม"}));
   }
   if(vtab==="format"){
     const ti=el("input",{value:s.title||"",placeholder:c._name.placeholder,oninput:()=>{if(!active())return;c._name.value=ti.value;c._name.dispatchEvent(new Event("input"))}});
@@ -468,7 +466,7 @@ function mountPane(){
     else{
       const cb=el("input",{type:"checkbox",checked:!!s.avg,onchange:()=>{if(!active())return;s.avg=cb.checked;repaint()}}),lb=el("label");lb.append(cb," เส้นค่าเฉลี่ย");
       const key=targetKey(s),tn=el("input",{type:"number",value:s[key]??"",placeholder:"ค่าเป้าหมาย",oninput:()=>{if(!active())return;s[key]=tn.value;repaint()}});
-      parts.push(lb,fld(mode==="actual"?"เส้นเป้าหมาย":"เส้นเป้าหมาย (%)",tn));
+      parts.push(lb,fld(mode==="actual"?(isRatioMetric(s)?"เส้นเป้าหมาย (0.15 = 15%)":"เส้นเป้าหมาย"):"เส้นเป้าหมาย (%)",tn));
     }
   }
   vb.replaceChildren(...parts);
