@@ -1,4 +1,4 @@
-// สมัครสมาชิก / ล็อกอิน / เก็บงานของผู้ใช้
+// ล็อกอิน (เพิ่มผู้ใช้ด้วย add-users.js)  / เก็บงานของผู้ใช้
 const crypto = require("crypto");
 const express = require("express");
 const rateLimit = require("express-rate-limit");
@@ -15,16 +15,6 @@ module.exports = function auth(app, db) {
     await db.query("INSERT INTO app.sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '30 days')", [sha(token), userId]);
     return { token, username };
   };
-  app.post("/api/auth/register", limiter, small, wrap(async (req, res) => {
-    const [u, p] = read(req.body);
-    if (!/^[a-z0-9_.-]{3,32}$/.test(u)) return res.status(400).json({ message: "ชื่อผู้ใช้ต้องเป็น a-z 0-9 _ . - ยาว 3–32 ตัว" });
-    if (p.length < 8 || p.length > 128) return res.status(400).json({ message: "รหัสผ่านต้องยาว 8–128 ตัว" });
-    const salt = crypto.randomBytes(16).toString("hex");
-    const hash = `${salt}:${(await scrypt(p, salt, 64)).toString("hex")}`;
-    const r = await db.query("INSERT INTO app.users(username,password_hash) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id", [u, hash]);
-    if (!r.rows.length) return res.status(409).json({ message: "ชื่อผู้ใช้นี้มีแล้ว" });
-    res.json(await session(r.rows[0].id, u));
-  }));
   app.post("/api/auth/login", limiter, small, wrap(async (req, res) => {
     const [u, p] = read(req.body);
     const { rows: [x] } = await db.query("SELECT id,password_hash FROM app.users WHERE username=$1", [u]);
