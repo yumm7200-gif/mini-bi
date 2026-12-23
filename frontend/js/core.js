@@ -1,14 +1,38 @@
 const $=id=>document.getElementById(id);
 const el=(t,p={})=>Object.assign(document.createElement(t),p);
-let book,bookName,cross=new Set(),kpi=[],current="",timer,raw=[],cols=[],specs=[],charts=[],filters={};
-const num=v=>{if(typeof v==="number")return v;const t=String(v).replace(/[,\s฿$€]|บาท/g,"");return t===""?NaN:Number(t)};
-const day=v=>{const t=String(v).trim();let m=t.match(/^(\d{4})-(\d\d?)-(\d\d?)/),y,mo,d;
+let book,bookName,cross=new Map(),kpi=[],current="",timer,raw=[],cols=[],specs=[],charts=[],filters={};
+const blank=v=>v==null||(typeof v==="string"&&v.trim()==="");
+const cellKey=v=>blank(v)?"":String(v);
+// Compensated sum reduces rounding loss when adding values of very different sizes.
+const sumFinite=values=>{let sum=0,err=0;for(const value of values){const next=sum+value;err+=Math.abs(sum)>=Math.abs(value)?(sum-next)+value:(value-next)+sum;sum=next}return sum+err};
+const num=v=>{
+  if(typeof v==="number")return Number.isFinite(v)?v:NaN;
+  if(typeof v!=="string"||blank(v))return NaN;
+  let t=v.trim(),neg=false;
+  if(/^\(.*\)$/.test(t)){neg=true;t=t.slice(1,-1).trim()}
+  t=t.replace(/^(?:฿|\$|€|THB|USD|EUR)\s*/i,"").replace(/\s*(?:บาท|฿|\$|€|THB|USD|EUR)$/i,"").trim();
+  if(!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(t)&&! /^[+-]?\.\d+(?:e[+-]?\d+)?$/i.test(t))return NaN;
+  if(neg&&/^[+-]/.test(t))return NaN;
+  const n=Number(t.replace(/,/g,""))*(neg?-1:1);return Number.isFinite(n)?n:NaN;
+};
+const day=v=>{const t=String(v??"").trim();let m=t.match(/^(\d{4})-(\d\d?)-(\d\d?)(?:[T ]\d{2}:\d{2}.*)?$/),y,mo,d;
   if(m)[,y,mo,d]=m;else if(m=t.match(/^(\d\d?)\/(\d\d?)\/(\d{4})$/))[,d,mo,y]=m;else return "";
-  if(y>2400)y-=543;if(mo<1||mo>12||d<1||d>31)return "";return `${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`};
-const mostly=(c,ok)=>{const v=raw.map(r=>r[c]).filter(v=>v!=="");return v.length>0&&v.filter(ok).length>=v.length*.8};
+  y=+y;mo=+mo;d=+d;if(y>2400)y-=543;
+  if(y<1||mo<1||mo>12||d<1)return "";
+  const leap=y%4===0&&(y%100!==0||y%400===0),days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+  if(d>days[mo-1])return "";return String(y).padStart(4,"0")+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0")};
+const mostly=(c,ok)=>{const v=raw.map(r=>r[c]).filter(v=>!blank(v));return v.length>0&&v.filter(ok).length>=v.length*.8};
 const MONTHS="ม.ค. ก.พ. มี.ค. เม.ย. พ.ค. มิ.ย. ก.ค. ส.ค. ก.ย. ต.ค. พ.ย. ธ.ค.".split(" ");
-const order=(a,b)=>{const i=MONTHS.indexOf(a),j=MONTHS.indexOf(b);if(i>=0&&j>=0)return i-j;return day(a)&&day(b)?day(a).localeCompare(day(b)):a.localeCompare(b,"th",{numeric:true})};
-const numeric=()=>cols.filter(c=>mostly(c,v=>!isNaN(num(v))));
+const order=(a,b)=>{
+  a=cellKey(a);b=cellKey(b);if(!a||!b)return !a&&!b?0:!a?1:-1;
+  const i=MONTHS.indexOf(a),j=MONTHS.indexOf(b),da=day(a),db=day(b);
+  if(i>=0||j>=0)return i>=0&&j>=0?i-j:i>=0?-1:1;
+  if(da||db)return da&&db?da.localeCompare(db):da?-1:1;
+  const na=num(a),nb=num(b);
+  if(Number.isFinite(na)||Number.isFinite(nb))return Number.isFinite(na)&&Number.isFinite(nb)?na-nb:Number.isFinite(na)?-1:1;
+  return a.localeCompare(b,"th",{numeric:true});
+};
+const numeric=()=>cols.filter(c=>mostly(c,v=>Number.isFinite(num(v))));
 const isId=c=>!mostly(c,day)&&/รหัส|เลขที่|เบอร์|^ปี|year|sku|code|(^|[\s_])id$/i.test(c);
 const isRate=c=>/ต่อหน่วย|อัตรา|เปอร์เซ็นต์|%|unit.?price|rate/i.test(c);
 const measures=()=>numeric().filter(c=>!isId(c)&&!mostly(c,day)).sort((a,b)=>/ยอด|ขาย|กำไร|sales|profit/i.test(b)-/ยอด|ขาย|กำไร|sales|profit/i.test(a));
@@ -52,7 +76,13 @@ async function load(rows,name){
   const next=rows.filter(r=>Object.values(r).some(v=>v!==""));
   if(!next.length)return alert("ไม่พบข้อมูลในไฟล์");
   raw=next;model={m:{},c:{},t:{},r:[],h:[],d:[],...old?.model};applyCols();
-  cols=Object.keys(raw[0]);current=name;cross=new Set(old?.cross);
+  cols=Object.keys(raw[0]);current=name;cross=new Map();
+  // Existing projects stored only cross-filter column names. Recover their saved values.
+  for(const entry of old?.cross||[]){
+    const key=Array.isArray(entry)?entry[0]:entry,values=Array.isArray(entry)?entry[1]:old?.filters?.[key]?.set;
+    if(cols.includes(key)&&Array.isArray(values)&&values.length)cross.set(key,values.map(cellKey));
+    if(!Array.isArray(entry)&&old?.filters?.[key])old.filters[key].set=[];
+  }
   specs=(old?.specs||[]).filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
   const n=numeric(),text=cols.find(c=>!n.includes(c))||cols[0];
   
@@ -72,8 +102,8 @@ function buildFilters(old){
   filters={};$("search").value=old?.search||"";
   const n=numeric();
   $("filters").replaceChildren(...cols.filter(vis).map(c=>{
-    const box=el("details"),sum=el("summary",{textContent:c}),values=[...new Set(raw.map(r=>String(r[c])))];
-    const o=old?.filters?.[c],f=filters[c]={set:new Set(o?.set),min:o?.min||"",max:o?.max||""};
+    const box=el("details"),sum=el("summary",{textContent:c}),values=[...new Set(raw.map(r=>cellKey(r[c])))].sort(order);
+    const o=old?.filters?.[c],f=filters[c]={set:new Set((o?.set||[]).map(cellKey)),min:o?.min??"",max:o?.max??""};
     const label=()=>{const k=f.set.size;sum.textContent=c+(k?` (เลือก ${k})`:f.min!==""||f.max!==""?" (กำหนดช่วง)":"")};
     label();const mark=()=>{label();draw()};
     box.append(sum);
@@ -91,25 +121,31 @@ function buildFilters(old){
       }
       return box;
     }
-    const q=el("input",{type:"search",placeholder:"ค้นหาค่า",ariaLabel:"ค้นหาค่าใน "+c}),list=el("div",{className:"list"});
-    const show=()=>list.replaceChildren(...values.filter(v=>v.toLowerCase().includes(q.value.toLowerCase())).slice(0,200).map(v=>{
-      const l=el("label"),b=el("input",{type:"checkbox",checked:f.set.has(v)});
-      b.onchange=()=>{b.checked?f.set.add(v):f.set.delete(v);mark()};
-      l.append(b,v||"(ว่าง)");return l;
-    }));
-    q.oninput=show;show();box.append(q,list);return box;
+    const q=el("input",{type:"search",placeholder:"ค้นหาค่า",ariaLabel:"ค้นหาค่าใน "+c}),list=el("div",{className:"list"}),more=el("button",{type:"button",className:"btn-subtle"});
+    let limit=200;
+    const show=()=>{
+      const found=values.filter(v=>(v||"(ว่าง)").toLowerCase().includes(q.value.toLowerCase()));
+      list.replaceChildren(...found.slice(0,limit).map(v=>{
+        const l=el("label"),b=el("input",{type:"checkbox",checked:f.set.has(v)});
+        b.onchange=()=>{b.checked?f.set.add(v):f.set.delete(v);mark()};
+        l.append(b,v||"(ว่าง)");return l;
+      }));
+      more.hidden=found.length<=limit;more.textContent="แสดงเพิ่ม ("+Math.max(0,found.length-limit)+")";
+    };
+    more.onclick=()=>{limit+=200;show()};q.oninput=()=>{limit=200;show()};show();box.append(q,list,more);return box;
   }));
 }
 const base=()=>$("dedupe").checked?[...new Map(raw.map(r=>[JSON.stringify(r),r])).values()]:raw;
 function flt(){
   const word=$("search").value.trim().toLowerCase(),out=[];
-  if(word)out.push([null,r=>cols.some(c=>String(r[c]).toLowerCase().includes(word))]);
+  if(word)out.push([null,r=>cols.some(c=>cellKey(r[c]).toLowerCase().includes(word))]);
   for(const c of cols){const f=filters[c];if(!f||(!f.set.size&&f.min===""&&f.max===""))continue;
     const isDay=(f.min!==""||f.max!=="")&&mostly(c,day);
-    out.push([c,r=>{if(f.set.size&&!f.set.has(String(r[c])))return false;
+    out.push([c,r=>{if(f.set.size&&!f.set.has(cellKey(r[c])))return false;
       if(f.min===""&&f.max==="")return true;
       if(isDay){const t=day(r[c]);return t!==""&&(!f.min||t>=f.min)&&(!f.max||t<=f.max)}
-      const v=num(r[c]);return (f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}])}
+      const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}])}
+  for(const [c,values] of cross){if(!cols.includes(c))continue;const selected=new Set(values);out.push([c,r=>selected.has(cellKey(r[c]))])}
   return out;
 }
 const data=()=>{const f=flt();return base().filter(r=>f.every(p=>p[1](r)))};
@@ -144,41 +180,49 @@ function setPresent(on){
   if(on)document.documentElement.requestFullscreen?.().catch(()=>{});
   else if(document.fullscreenElement)document.exitFullscreen();
 }
-const bucket=(v,s)=>{const t=s.bucket&&s.bucket!=="day"?day(v):"";if(!t)return String(v);
-  return s.bucket==="year"?t.slice(0,4):s.bucket==="month"?t.slice(0,7):t.slice(0,4)+"-Q"+Math.ceil(Number(t.slice(5,7))/3)};
+const bucket=(v,s)=>{const t=s.bucket?day(v):"";if(!t)return cellKey(v);
+  return s.bucket==="day"?t:s.bucket==="year"?t.slice(0,4):s.bucket==="month"?t.slice(0,7):t.slice(0,4)+"-Q"+Math.ceil(Number(t.slice(5,7))/3)};
 function calc(rows,s,f){
   if(model.m[s.y])return evalM(s.y,f||flt(),rows);
   if(s.agg==="count")return rows.length;
-  if(s.agg==="countd")return new Set(rows.map(r=>r[s.y]).filter(v=>v!=="")).size;
-  const v=rows.map(r=>num(r[s.y])).filter(x=>!isNaN(x));
+  if(s.agg==="countd")return new Set(rows.map(r=>cellKey(r[s.y])).filter(v=>v!=="")).size;
+  const v=rows.map(r=>num(r[s.y])).filter(Number.isFinite);
   if(!v.length)return null;
   if(s.agg==="min")return v.reduce((a,b)=>Math.min(a,b));
   if(s.agg==="max")return v.reduce((a,b)=>Math.max(a,b));
-  const sum=v.reduce((a,b)=>a+b,0);return s.agg==="avg"?sum/v.length:sum;
+  const sum=sumFinite(v);const result=s.agg==="avg"?sum/v.length:sum;return Number.isFinite(result)?result:null;
 }
 function group(d,s){
-  const m=new Map();
+  const m=new Map(),f=flt();
   for(const r of d){const k=bucket(r[s.x],s);if(!m.has(k))m.set(k,[]);m.get(k).push(r)}
-  const out=[...m].map(([k,rows])=>[k,calc(rows,s,[...flt(),[s.x,r=>bucket(r[s.x],s)===k]]),rows]);
-  if(s.sort==="value")out.sort((a,b)=>b[1]-a[1]);else if(s.sort!=="none")out.sort((a,b)=>order(a[0],b[0]));
+  const groupFilter=k=>[...f,[s.x,r=>bucket(r[s.x],s)===k]];
+  const out=[...m].map(([k,rows])=>[k,calc(rows,s,groupFilter(k)),rows]);
+  if(s.sort==="value"||s.sort==="valueAsc"){
+    const dir=s.sort==="valueAsc"?1:-1;
+    out.sort((a,b)=>{const av=typeof a[1]==="number"&&Number.isFinite(a[1]),bv=typeof b[1]==="number"&&Number.isFinite(b[1]);
+      return av&&bv?dir*(a[1]-b[1])||order(a[0],b[0]):av?-1:bv?1:order(a[0],b[0])});
+  }else if(s.sort!=="none")out.sort((a,b)=>order(a[0],b[0]));
   const split=s.series&&cols.includes(s.series)&&SPLIT.includes(s.type);
-  const all=split?[...new Set(d.map(r=>String(r[s.series])))].sort(order):[],names=split?all.slice(0,all.length>12?11:12):[null];
+  const all=split?[...new Set(d.map(r=>cellKey(r[s.series])))].sort(order):[],names=split?all.slice(0,all.length>12?11:12):[null];
   const OTHER=Symbol();if(all.length>12)names.push(OTHER);
-  const pick=(rows,name)=>rows.filter(r=>{const v=String(r[s.series]);return name===OTHER?!names.includes(v):v===name});
-  return [out.map(p=>p[0]),names.map(name=>({name:name===OTHER?"อื่นๆ":name,data:name===null?out.map(p=>p[1]):out.map(p=>calc(pick(p[2],name),s,[...flt(),[s.x,r=>bucket(r[s.x],s)===p[0]],[s.series,r=>pick([r],name).length>0]]))}))];
+  const named=new Set(names),matches=(r,name)=>{const v=cellKey(r[s.series]);return name===OTHER?!named.has(v):v===name};
+  if(!names.length)names.push(null);
+  const partitions=split?out.map(p=>{const parts=new Map();for(const r of p[2]){const v=cellKey(r[s.series]),key=named.has(v)?v:OTHER;if(!parts.has(key))parts.set(key,[]);parts.get(key).push(r)}return parts}):[];
+  return [out.map(p=>p[0]),names.map(name=>({name:name===OTHER?"อื่นๆ (รวมหมวดที่เหลือ)":name,data:name===null?out.map(p=>p[1]):out.map((p,i)=>calc(partitions[i].get(name)||[],s,[...groupFilter(p[0]),[s.series,r=>matches(r,name)]]))}))];
 }
 const snapshot=()=>({search:$("search").value,filters:Object.fromEntries(Object.entries(filters).map(([c,f])=>[c,{set:[...f.set],min:f.min,max:f.max}]))});
 function crossFilter(s,label){
-  const values=[...new Set(raw.filter(r=>bucket(r[s.x],s)===label).map(r=>String(r[s.x])))];
-  if(!filters[s.x])return;const set=filters[s.x].set,same=set.size===values.length&&values.every(v=>set.has(v));
-  set.clear();
-  if(same)cross.delete(s.x);else{values.forEach(v=>set.add(v));cross.add(s.x)}
-  buildFilters(snapshot());draw();
+  if(!cols.includes(s.x))return;
+  const values=[...new Set(raw.filter(r=>bucket(r[s.x],s)===label).map(r=>cellKey(r[s.x])))];
+  if(!values.length)return;
+  const previous=cross.get(s.x)||[],same=previous.length===values.length&&values.every(v=>previous.includes(v));
+  if(same)cross.delete(s.x);else cross.set(s.x,values);
+  draw();
 }
 function draw(){
   const d=data(),fmt=v=>v.toLocaleString("th-TH",{maximumFractionDigits:2});
-  $("found").textContent=`พบ ${fmt(d.length)} จาก ${fmt(raw.length)} แถว`;
-  const kpis=[["จำนวนแถว",d.length],...kpi.map(c=>["ผลรวม "+c,d.reduce((a,r)=>a+(num(r[c])||0),0)]),...Object.keys(model.m).map(n=>[n,evalM(n,flt(),d)])];
+  $("found").textContent=`พบ ${fmt(d.length)} จาก ${fmt(base().length)} แถว`+($("dedupe").checked?` (หลังลบซ้ำ จากเดิม ${fmt(raw.length)})`:"");
+  const kpis=[["จำนวนแถว",d.length],...kpi.map(c=>["ผลรวม "+c,calc(d,{y:c,agg:"sum"})]),...Object.keys(model.m).map(n=>[n,evalM(n,flt(),d)])];
   $("kpi").replaceChildren(...kpis.map(([k,v])=>{const c=el("div",{className:"card",textContent:k});c.append(el("b",{textContent:v==null?"–":typeof v==="number"?fmt(v):String(v)}));return c}));
   ro.disconnect();charts.forEach(c=>c.destroy());charts=[];$("grid").replaceChildren();
   specs.forEach((s,i)=>{
@@ -187,27 +231,34 @@ function draw(){
     if(specs.length>1)head.append(el("button",{textContent:"ลบ",className:"btn-subtle btn-danger-text",onclick:()=>{specs.splice(i,1);draw()}}));
     let chart;
     const paint=()=>{
-      const auto=`${s.agg==="count"?"จำนวนแถว":({avg:"ค่าเฉลี่ย ",countd:"นับไม่ซ้ำ ",sum:"ผลรวม ",min:"ต่ำสุด ",max:"สูงสุด "})[s.agg]+s.y} ตาม ${s.x}`;
+      if(mostly(s.x,day))s.bucket=s.bucket||"day";else delete s.bucket;
+      const aggSelect=set.querySelector("[data-k=agg] select");aggSelect.disabled=!!model.m[s.y];aggSelect.title=aggSelect.disabled?"เมชเชอร์ใช้สูตร DAX ของตัวเอง":"";
+      const auto=model.m[s.y]?`${s.y} ตาม ${s.x}`:`${s.agg==="count"?"จำนวนแถว":({avg:"ค่าเฉลี่ย ",countd:"นับไม่ซ้ำ ",sum:"ผลรวม ",min:"ต่ำสุด ",max:"สูงสุด "})[s.agg]+s.y} ตาม ${s.x}`;
       name.placeholder=model.m[s.y]?`${s.y} ตาม ${s.x}`:auto;
       if(chart)chart.destroy();
       queueSave();
-      const [labels,sets]=group(d,s),_n=norm100(s,labels,sets),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
+      const [labels,sets]=group(d,s),hasNegative=sets.some(g=>g.data.some(v=>typeof v==="number"&&v<0)),_n=norm100(s,labels,sets),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
       const type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
       const palette=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
-      warn.textContent=!["count","countd"].includes(s.agg)&&!numeric().includes(s.y)?`"${s.y}" ไม่ใช่คอลัมน์ตัวเลข ให้เปลี่ยนคอลัมน์ค่า หรือใช้จำนวนแถว`:"";
+      warn.textContent=!model.m[s.y]&&!["count","countd"].includes(s.agg)&&!numeric().includes(s.y)?`"${s.y}" ไม่ใช่คอลัมน์ตัวเลข ให้เปลี่ยนคอลัมน์ค่า หรือใช้จำนวนแถว`:"";
       const bad=mostly(s.x,day)?d.filter(r=>!day(r[s.x])).length:0;
-      if(["sum","avg","min","max"].includes(s.agg)&&isId(s.y))warn.textContent=`"${s.y}" น่าจะเป็นรหัสหรือปี ไม่เหมาะกับการคำนวณนี้ แนะนำใช้นับไม่ซ้ำ`;
-      else if(s.agg==="sum"&&isRate(s.y))warn.textContent=`"${s.y}" เป็นราคาต่อหน่วยหรืออัตรา แนะนำใช้ค่าเฉลี่ย`;
-      if(bad)warn.textContent+=` มี ${bad} แถวที่อ่านวันที่ไม่ได้`;
+      if(!model.m[s.y]&&["sum","avg","min","max"].includes(s.agg)&&isId(s.y))warn.textContent=`"${s.y}" น่าจะเป็นรหัสหรือปี ไม่เหมาะกับการคำนวณนี้ แนะนำใช้นับไม่ซ้ำ`;
+      else if(!model.m[s.y]&&s.agg==="sum"&&isRate(s.y))warn.textContent=`"${s.y}" เป็นราคาต่อหน่วยหรืออัตรา แนะนำใช้ค่าเฉลี่ย`;
+      const invalid=!model.m[s.y]&&["sum","avg","min","max"].includes(s.agg)?d.filter(r=>!blank(r[s.y])&&!Number.isFinite(num(r[s.y]))).length:0;
+      if(invalid)warn.textContent+=" มี "+invalid+" แถวที่ไม่ใช่ตัวเลข (ไม่นำมาคำนวณ)";
+      if(bad)warn.textContent+=" มี "+bad+" แถวที่อ่านวันที่ไม่ได้";
+      if(/100$/.test(s.type)&&hasNegative)warn.textContent+=" กราฟ 100% ที่มีค่าติดลบคิดสัดส่วนจากผลรวมค่าสัมบูรณ์";
+      if(model.m[s.y]){try{measure(s.y,flt(),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
+      if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
       chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:sets.map((g,k)=>{const c=g.name===null?color:palette[k];
-          return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
-        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){const v=labels[hit[0].index];setTimeout(()=>crossFilter(s,v))}},indexAxis:HB.includes(s.type)?"y":"x",scales:ST.includes(s.type)?{x:{stacked:true},y:{stacked:true}}:{},
+          return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:pie&&hasNegative?g.data.map(()=>null):g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
+        options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>crossFilter(s,v))}},indexAxis:HB.includes(s.type)?"y":"x",scales:ST.includes(s.type)?{x:{stacked:true},y:{stacked:true}}:{},
           plugins:{legend:{display:pie||sets[0].name!==null}}}});
     };
     const field=(text,key,list)=>{
       const l=el("label",{textContent:text}),q=el("select");
       q.append(...list.filter(([v])=>vis(v)||v===s[key]).map(([v,t])=>el("option",{value:v,textContent:t})));
-      q.value=s[key]||list[0][0];q.onchange=()=>{s[key]=q.value;if(key==="x"){draw();queueSave()}else paint()};
+      q.value=s[key]||list[0][0];q.onchange=()=>{s[key]=q.value;if(key==="x"){delete s.bucket;draw();queueSave()}else paint()};
       l.dataset.k=key;l.append(q);set.append(l);
     };
     const same=a=>a.map(c=>[c,c]);
@@ -220,7 +271,7 @@ function draw(){
     field("แยกตาม","series",[["","ไม่แยก"],...same(cols)]);
     if(mostly(s.x,day))field("ช่วงเวลา","bucket",[["day","วัน"],["month","เดือน"],["quarter","ไตรมาส"],["year","ปี"]]);
     s.sort=s.sort||"x";
-    field("เรียง","sort",[["x","ตามแกน"],["value","มากไปน้อย"],["none","ตามข้อมูล"]]);
+    field("เรียง","sort",[["x","ตามแกน (น้อยไปมาก)"],["valueAsc","ตามค่า: น้อยไปมาก"],["value","ตามค่า: มากไปน้อย"],["none","ตามลำดับข้อมูล"]]);
     field("ชนิดกราฟ","type",TYPES.map(([v,n])=>[v,n]));
     s.color=s.color||"green";
     field("สี","color",[["green","เขียว"],["blue","น้ำเงิน"],["purple","ม่วง"],["orange","ส้ม"]]);
@@ -251,13 +302,13 @@ $("file").onchange=async e=>{
 };
 function openSheet(){
     const sheet=$("sheet").value,rows=XLSX.utils.sheet_to_json(book.Sheets[sheet],{defval:""});
-    for(const r of rows)for(const k in r)if(r[k] instanceof Date){const t=new Date(r[k].getTime()+18e5);r[k]=day(`${t.getFullYear()}-${t.getMonth()+1}-${t.getDate()}`)}
+    for(const r of rows)for(const k in r)if(r[k] instanceof Date){const t=r[k];r[k]=day(`${t.getFullYear()}-${t.getMonth()+1}-${t.getDate()}`)}
     load(rows,sheet===book.SheetNames[0]?bookName:`${bookName} [${sheet}]`);
 }
 $("sheet").onchange=openSheet;
 $("dedupe").onchange=$("search").oninput=draw;
 $("clear").onclick=()=>{cross.clear();buildFilters();draw()};
-$("uncross").onclick=()=>{cross.forEach(c=>filters[c]?.set.clear());cross.clear();buildFilters(snapshot());draw()};
+$("uncross").onclick=()=>{cross.clear();draw()};
 $("add").onclick=()=>{const {title,pos,...copy}=specs[specs.length-1];specs.push(copy);draw()};
 $("recent").onchange=async()=>{const f=await get($("recent").value);if(f){$("sheet").hidden=true;load(f.rows,f.name)}};
 $("forget").onclick=async()=>{

@@ -22,7 +22,7 @@ function parse(src){
   const top=()=>{const vars=[];while(is("VAR")){p++;const n=t[p++][1];need("=");vars.push([n,bin(0)])}if(vars.length)need("RETURN");return["let",vars,bin(0)]};
   const tree=top();if(p<t.length)throw Error("มีส่วนเกินหลัง: "+t[p][1]);return tree;
 }
-const val=v=>v===""||v==null?null:typeof v==="string"&&/^0\d/.test(v.trim())?v:isNaN(num(v))?v:num(v);
+const val=v=>blank(v)?null:typeof v==="string"&&/^0\d/.test(v.trim())?v:isNaN(num(v))?v:num(v);
 const apply=f=>base().filter(r=>f.every(p=>p[1](r)));
 let depth=0;
 function run(n,e){
@@ -41,11 +41,11 @@ function run(n,e){
     switch(a){case"+":return x+y;case"-":return x-y;case"*":return x*y;case"/":return y?x/y:null;case"&":return String(x??"")+String(y??"");
       case"=":return x===y;case"<>":return x!==y;case"<":return x<y;case">":return x>y;case"<=":return x<=y;case">=":return x>=y;case"&&":return !!(x&&y);default:return !!(x||y)}}
   const x=i=>go(b[i]),col=()=>{if(b[0]?.[0]!=="ref")throw Error(a+" ต้องการชื่อคอลัมน์");if(!cols.includes(b[0][1]))throw Error("ไม่พบคอลัมน์ ["+b[0][1]+"]");return b[0][1]};
-  const nums=list=>list.filter(v=>typeof v==="number"),sum=v=>v.reduce((s,y)=>s+y,0);
-  const agg=(f,v)=>!v.length?null:f==="SUM"?sum(v):f==="AVERAGE"?sum(v)/v.length:f==="COUNT"?v.length:v.reduce((p,q)=>Math[f.toLowerCase()](p,q));
+  const nums=list=>list.filter(v=>typeof v==="number"&&Number.isFinite(v)),sum=sumFinite;
+  const agg=(f,v)=>f==="COUNT"?v.length:!v.length?null:f==="SUM"?sum(v):f==="AVERAGE"?sum(v)/v.length:v.reduce((p,q)=>Math[f.toLowerCase()](p,q));
   if(["SUM","AVERAGE","MIN","MAX","COUNT"].includes(a)){const c=col();return agg(a,nums(e.rows.map(r=>val(r[c]))))}
   if(["SUMX","AVERAGEX","MINX","MAXX","COUNTX"].includes(a))return agg(a.slice(0,-1),nums(x(0).map(row=>go(b[1],{row}))));
-  if(a==="COUNTA"||a==="DISTINCTCOUNT"){const c=col(),v=e.rows.map(r=>r[c]).filter(v=>v!=="");return a==="COUNTA"?v.length:new Set(v).size}
+  if(a==="COUNTA"||a==="DISTINCTCOUNT"){const c=col(),v=e.rows.map(r=>blank(r[c])?null:r[c]);return a==="COUNTA"?v.filter(x=>x!==null).length:v.length?new Set(v).size:null}
   if(a==="COUNTROWS")return x(0).length;
   if(a==="FILTER")return x(0).filter(row=>go(b[1],{row}));
   if(a==="ALL"){if(!b.length||b[0][0]!=="ref")return base();const c=col();return apply(e.f.filter(p=>p[0]!==c))}
@@ -72,7 +72,7 @@ function run(n,e){
   return F[a](...b.map((_,i)=>x(i)));
 }
 function measure(name,f,rows){if(depth>30)throw Error("สูตรอ้างอิงวนกัน");depth++;try{return run(parse(model.m[name]),{f,rows})}finally{depth--}}
-const evalM=(n,f,rows)=>{try{return measure(n,f,rows)}catch{return null}};
+const evalM=(n,f,rows)=>{try{const v=measure(n,f,rows);return typeof v==="number"&&!Number.isFinite(v)?null:v}catch{return null}};
 function applyCols(){
   for(const r of raw)for(const n of model.d)delete r[n];
   model.d=[];
@@ -149,7 +149,7 @@ function renameCol(o){
     if(Object.hasOwn(model.c,o)){model.c[n]=model.c[o];delete model.c[o]}
     if(model.types&&Object.hasOwn(model.types,o)){model.types[n]=model.types[o];delete model.types[o]}
     for(const s of specs)for(const k of ["x","y","series"])if(s[k]===o)s[k]=n;
-    kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}if(cross.has(o)){cross.delete(o);cross.add(n)}
+    kpi=kpi.map(c=>c===o?n:c);if(filters[o]){filters[n]=filters[o];delete filters[o]}if(cross.has(o)){const values=cross.get(o);cross.delete(o);cross.set(n,values)}
     refresh();return ()=>showData().then(()=>tvToast("เปลี่ยนชื่อคอลัมน์แล้ว"));
   }});
 }
@@ -407,11 +407,13 @@ const TYPES=[["bar","คอลัมน์แบบกลุ่ม","M5 20V12M12
  ["hbar","แท่งแนวนอนแบบกลุ่ม","M4 5h8M4 12h15M4 19h11"],["stackbar","แท่งแนวนอนซ้อน","M4 5h5M12 5h3M4 12h8M15 12h5M4 19h4M11 19h3"],["stackbar100","แท่งแนวนอนซ้อน 100%","M4 5h9M16 5h4M4 12h5M12 12h8M4 19h11M18 19h2"],
  ["line","เส้น","M3 17l5-6 4 3 8-9"],["area","พื้นที่","M3 19v-4l5-4 4 3 8-8v13z"],["pie","วงกลม","M12 3v9h9A9 9 0 1 1 12 3z"],
  ["doughnut","โดนัท","M12 3a9 9 0 1 0 9 9h-5a4 4 0 1 1-4-4z"],["radar","เรดาร์","M12 3l8 6-3 10H7L4 9z"],["polarArea","โพลาร์","M12 12V3M12 12l8 5M12 12l-8 5"]];
-function norm100(s,labels,sets){if(!/100$/.test(s.type))return;labels.forEach((_,j)=>{const tot=sets.reduce((a,g)=>a+(Number(g.data[j])||0),0)||1;sets.forEach(g=>{g.data[j]=(Number(g.data[j])||0)/tot*100})})}
+function norm100(s,labels,sets){if(!/100$/.test(s.type))return;
+  labels.forEach((_,j)=>{const tot=sets.reduce((a,g)=>a+(Number.isFinite(g.data[j])?Math.abs(g.data[j]):0),0);
+    sets.forEach(g=>{const v=g.data[j];g.data[j]=Number.isFinite(v)?(tot?v/tot*100:0):null})})}
 function refLines(s,sets,labels){
   if(!REFT.includes(s.type))return [];const out=[];
   const ref=(label,v,c)=>out.push({type:"line",label,data:labels.map(()=>v),borderColor:c,borderDash:[6,4],borderWidth:2,pointRadius:0,fill:false,order:-1});
-  if(s.avg){const v=sets[0].data.filter(x=>typeof x==="number");if(v.length)ref("ค่าเฉลี่ย",v.reduce((a,b)=>a+b,0)/v.length,"#E66C37")}
+  if(s.avg){const v=sets[0].data.filter(x=>typeof x==="number");if(v.length)ref("ค่าเฉลี่ยของจุดกราฟ"+(sets[0].name===null?"":": "+(sets[0].name||"(ว่าง)")),sumFinite(v)/v.length,"#E66C37")}
   if(s.target!=null&&s.target!==""&&!isNaN(+s.target))ref("เป้าหมาย",+s.target,"#D64550");
   return out}
 let sel=0,vtab="build";

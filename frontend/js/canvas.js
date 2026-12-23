@@ -10,17 +10,18 @@ const put=()=>{clearTimeout(T);if(!dirty||!name)return;dirty=false;cdb("readwrit
 const save=()=>{dirty=true;clearTimeout(T);T=setTimeout(put,400)};
 window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}return cdb("readwrite",o=>o.delete(n)).catch(()=>{})};
 const autoName=s=>s.type==="rawtable"?"ตารางข้อมูล":`${s.agg==="count"?"จำนวนแถว":s.y}${s.type==="card"?"":" ตาม "+s.x}`;
-const cvDefaults=rows=>{const names=Object.keys(rows[0]),y=names.find(c=>rows.slice(0,50).every(r=>r[c]===""||!isNaN(num(r[c])))),x=names.find(c=>c!==y)||names[0];return {x,y:y||x,agg:y?"sum":"count",title:""}};
+const cvDefaults=rows=>{const names=Object.keys(rows[0]),y=names.find(c=>rows.slice(0,50).every(r=>r[c]==null||String(r[c]).trim()===""||Number.isFinite(num(r[c])))),x=names.find(c=>c!==y)||names[0];return {x,y:y||x,agg:y?"sum":"count",title:""}};
 function mkChart(c,s,host){
   c.dataset.agg=s.agg;
   if(!cols.includes(s.x)||(!cols.includes(s.y)&&!model.m[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
   try{
-    const [labels,sets]=group(data(),s);norm100(s,labels,sets);
+    const [labels,sets]=group(data(),s),negative=sets.some(g=>g.data.some(v=>typeof v==="number"&&v<0));norm100(s,labels,sets);
     const pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"],
       type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
+    if(pie&&negative){host.textContent="กราฟวงกลมไม่รองรับค่าติดลบ กรุณาใช้กราฟแท่ง";return null}
     return new Chart(c,{type,data:{labels,datasets:sets.map((g,k)=>{const col=g.name===null?color:PAL[k%12];
-        return {label:g.name===null?(s.title||autoName(s)):g.name||"(ว่าง)",data:g.data,...(pie?{backgroundColor:labels.map((_,i)=>PAL[i%12]),borderColor:"#fff"}:{backgroundColor:soft?col+"55":col,borderColor:col,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
-      options:{maintainAspectRatio:false,color:"#444",borderColor:"#e1dfdd",onClick:(e,hit)=>{if(P&&hit.length){const v=labels[hit[0].index];setTimeout(()=>crossFilter(s,v))}},
+        return {label:g.name===null?(s.title||autoName(s)):g.name||"(ว่าง)",data:pie&&negative?g.data.map(()=>null):g.data,...(pie?{backgroundColor:labels.map((_,i)=>PAL[i%12]),borderColor:"#fff"}:{backgroundColor:soft?col+"55":col,borderColor:col,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
+      options:{maintainAspectRatio:false,color:"#444",borderColor:"#e1dfdd",onClick:(e,hit)=>{if(P&&hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>{crossFilter(s,v);render()})}},
         indexAxis:HB.includes(s.type)?"y":"x",scales:ST.includes(s.type)?{x:{stacked:true},y:{stacked:true}}:{},plugins:{legend:{display:pie||sets[0].name!==null}}}});
   }catch(e){host.textContent="วาดกราฟไม่ได้: "+e.message;return null}
 }
@@ -30,8 +31,8 @@ Chart.register({id:"cvHover",
     ch.canvas.style.pointerEvents="auto";ch.data.datasets.forEach(d=>{if(d.type&&d.type!=="bar")return;d.hoverBackgroundColor="#F2C80F";d.hoverBorderColor="#252423";d.hoverBorderWidth=2});
     const fmt=v=>v.toLocaleString("th-TH",{maximumFractionDigits:2}),t=ch.options.plugins.tooltip;
     t.callbacks.afterBody=items=>{const i=items[0];if(!i)return[];
-      const all=i.dataset.data.map(Number).filter(Number.isFinite),v=Number(i.raw);if(!all.length||!Number.isFinite(v))return[];
-      const sum=all.reduce((a,b)=>a+b,0),diff=v-sum/all.length,out=["อันดับ "+(all.filter(x=>x>v).length+1)+" จาก "+all.length,(diff<0?"ต่ำกว่า":"สูงกว่า")+"ค่าเฉลี่ย "+fmt(Math.abs(diff))];
+      const all=i.dataset.data.filter(Number.isFinite),v=i.raw;if(!all.length||!Number.isFinite(v))return[];
+      const sum=sumFinite(all),diff=v-sum/all.length,out=["อันดับ "+(all.filter(x=>x>v).length+1)+" จาก "+all.length,(diff<0?"ต่ำกว่า":"สูงกว่า")+"ค่าเฉลี่ย "+fmt(Math.abs(diff))];
       if(["sum","count"].includes(ch.canvas.dataset.agg)&&sum>0&&all.every(x=>x>=0))out.push("สัดส่วน "+fmt(v*100/sum)+"% ของทั้งหมด");
       return out}},
   beforeDraw(ch){if(!ch.canvas.closest("#cvstage"))return;const x=ch.ctx;x.save();x.globalCompositeOperation="destination-over";x.fillStyle="#f3f8fa";x.fillRect(0,0,ch.width,ch.height);x.restore()}
@@ -212,7 +213,7 @@ function ui(){
   ribbon.append(tabs,body,el("div",{id:"cvprops",className:"bar"}));
 
   const nav=el("div",{id:"cvnav"});nav.append(btn("‹",()=>cv.cur>0&&go(cv.cur-1)),el("span",{id:"cvpn"}),btn("›",()=>cv.cur<cv.pages.length-1&&go(cv.cur+1)),
-    Object.assign(btn("ล้างตัวกรอง",()=>$("uncross").click()),{id:"cvclr"}),btn("✕ ออก",()=>present(false)));
+    Object.assign(btn("ล้างตัวกรอง",()=>{$("uncross").click();render()}),{id:"cvclr"}),btn("✕ ออก",()=>present(false)));
   const w=el("div",{id:"cvwrap"}),z=el("div",{id:"cvsizer"}),st=el("div",{id:"cvstage"});V().querySelector("#cvlayers")?.remove();document.body.append(...($("cvlayers")?[]:[el("aside",{id:"cvlayers",hidden:true})]));st.onpointerdown=e=>{if(e.target===st&&!P)pick(null)};
   w.oncontextmenu=e=>{if(P)return;e.preventDefault();pick(null);menu(e.clientX,e.clientY,false)};z.append(st);w.append(z);
   v.replaceChildren(ribbon,w,el("div",{id:"cvpages",className:"bar"}),nav,fi);show(tab)}
