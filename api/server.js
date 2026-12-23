@@ -20,22 +20,26 @@ function validateSql(sql) {
   return null;
 }
 
-function createApp(pool, env = process.env) {
+function createApp(pool, env = process.env, appDb = null) {
   const app = express();
   const origins = (env.CORS_ORIGINS || "").split(",").map((x) => x.trim()).filter(Boolean);
   app.disable("x-powered-by");
+  app.set("trust proxy", 1);
   app.use(helmet());
   app.use(cors({
     origin: (origin, cb) => (!origin || origins.includes(origin) ? cb(null, true) : cb(new Error("CORS: origin ไม่ได้รับอนุญาต"))),
-    methods: ["GET", "POST"],
+    methods: ["GET", "POST", "PUT", "DELETE"],
   }));
-  app.use(express.json({ limit: "20kb" }));
+  const json = express.json({ limit: "20kb" });
+  app.use((req, res, next) => (/^\/api\/(projects|auth)/i.test(req.path) ? next() : json(req, res, next)));
   app.use(rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }));
   app.use((req, res, next) => {
     if (env.API_KEY && req.path !== "/api/health" && req.get("x-api-key") !== env.API_KEY)
       return res.status(401).json({ message: "unauthorized" });
     next();
   });
+
+  if (appDb) require("./auth")(app, appDb);
 
   app.get("/api/health", (_req, res) => res.json({ ok: true, env: env.APP_ENV || "dev" }));
 
@@ -77,6 +81,7 @@ function createApp(pool, env = process.env) {
 
   app.use((err, _req, res, _next) => {
     const cors = /CORS/.test(err.message);
+    if (err.type === "entity.too.large") return res.status(413).json({ message: "ไฟล์ใหญ่เกินไป (สูงสุด 8 MB)" });
     if (!cors) console.error(err);
     res.status(cors ? 403 : 500).json({ message: cors ? err.message : "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์" });
   });
@@ -90,5 +95,6 @@ if (require.main === module) {
   if (!url) { console.error("ไม่พบ DATABASE_URL_* ใน .env"); process.exit(1); }
   const pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000 });
   const port = process.env.PORT || 3000;
-  createApp(pool).listen(port, () => console.log(`Mini BI API [${process.env.APP_ENV || "dev"}] :${port}`));
+  const appDb = process.env.DATABASE_URL_APP ? new Pool({ connectionString: process.env.DATABASE_URL_APP, max: 3 }) : null;
+  createApp(pool, process.env, appDb).listen(port, () => console.log(`Mini BI API [${process.env.APP_ENV || "dev"}] :${port}`));
 }
