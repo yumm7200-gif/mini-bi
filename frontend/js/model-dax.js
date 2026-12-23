@@ -87,7 +87,6 @@ function refresh(){
   specs=specs.filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
   if(!specs.length)specs.push({x:cols[0],y:cols[0],agg:"count",type:"bar"});
   kpi=kpi.filter(c=>cols.includes(c));
-  $("kpilist").replaceChildren(...numeric().filter(vis).map(c=>{const l=el("label"),b=el("input",{type:"checkbox",checked:kpi.includes(c)});b.onchange=()=>{kpi=b.checked?[...kpi,c]:kpi.filter(k=>k!==c);draw();queueSave()};l.append(b,c);return l}));
   buildFilters(keep);queueSave();
 }
 const btn=(t,f)=>{const k=String(t);return el("button",{textContent:t,onclick:f,className:/^ลบ/.test(k)?"btn-subtle btn-danger-text":/^(บันทึกสูตร|นำไปใช้|สร้าง$|เรียกใช้|▶|\+ วางกราฟ)/.test(k)?"btn-primary":/^(แก้ไข|เปลี่ยนชื่อ)/.test(k)?"btn-subtle":""})};
@@ -419,10 +418,11 @@ function refLines(s,sets,labels){
 let sel=0,vtab="build";
 const pick=i=>{if(sel!==i){sel=i;mountPane()}};
 function mountPane(){
-  const cards=[...$("grid").children];if(!cards.length)return;
+  const cards=[...$("grid").children];if(!cards.length){renderChartSummary(null);return}
   if(sel>=cards.length)sel=0;
   cards.forEach((c,i)=>c.classList.toggle("sel",i===sel));
   const c=cards[sel],s=specs[sel],set=c._set,ts=set.querySelector("[data-k=type] select"),parts=[],vb=$("vbody");
+  renderChartSummary(c._summary?.());
   vb.dataset.tab=vtab;[...$("vtabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===vtab));
   const fld=(txt,node)=>{const l=el("label",{textContent:txt});l.append(node);return l};
   const repaint=()=>ts.dispatchEvent(new Event("change"));

@@ -89,9 +89,9 @@ async function load(rows,name){
   if(!specs.length)specs.push(...suggest().slice(0,1));
   if(!specs.length)specs.push({x:text,y:n[n.length-1]||cols[0],agg:n.length?"sum":"count",type:"bar"});
   $("dedupe").checked=!!old?.dedupe;
-  kpi=old?.kpi?old.kpi.filter(c=>cols.includes(c)):measures().filter(c=>!isRate(c)).slice(0,3);
-  $("kpilist").replaceChildren(...n.filter(vis).map(c=>{const l=el("label"),b=el("input",{type:"checkbox",checked:kpi.includes(c)});
-    b.onchange=()=>{kpi=b.checked?[...kpi,c]:kpi.filter(k=>k!==c);draw();queueSave()};l.append(b,c);return l}));
+  // Retain legacy KPI preferences for old project files; report summaries follow the selected chart now.
+  kpi=Array.isArray(old?.kpi)?old.kpi.filter(c=>cols.includes(c)):[];
+  sel=0;
   $("app").hidden=false;buildFilters(old);draw();showSuggest();
   try{localStorage.setItem("mini-bi-last",name)}catch{}
   const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
@@ -260,6 +260,38 @@ function percentTooltip(mode,actual){
     return caption+valueFormat(v)+(Number.isFinite(v)?"%":"")+(Number.isFinite(raw)?" (ค่าจริง "+valueFormat(raw)+")":"");
   }}};
 }
+// Summarize the currently selected plot. Calculate its overall metric directly on
+// filtered rows (never add averages, distinct counts or ratios from individual groups).
+function chartSummary(rows,s,plot){
+  const aggNames={sum:"ผลรวม",avg:"ค่าเฉลี่ย",count:"จำนวนแถว",countd:"นับไม่ซ้ำ",min:"ต่ำสุด",max:"สูงสุด"};
+  const aggregateLabel=model.m[s.y]?s.y:s.agg==="count"?"จำนวนแถว":(aggNames[s.agg]||"ผลรวม")+" "+s.y;
+  const aggregate=calc(rows,s),pct=plot.mode!=="actual";
+  let lo=null,hi=null;
+  for(const series of plot.sets){
+    series.data.forEach((value,i)=>{
+      if(!Number.isFinite(value))return;
+      const detail=(plot.labels[i]||"(ว่าง)")+(series.name===null?"":" · "+(series.name||"(ว่าง)"));
+      const point={value,detail};
+      if(!lo||value<lo.value)lo=point;
+      if(!hi||value>hi.value)hi=point;
+    });
+  }
+  return [
+    {label:"จำนวนกลุ่มในกราฟ",value:plot.labels.length,detail:"จาก "+valueFormat(rows.length)+" แถวหลังกรอง"},
+    {label:aggregateLabel,value:aggregate,detail:pct?"ค่าจริงจากข้อมูลหลังกรอง":"คำนวณจากข้อมูลหลังกรอง"},
+    {label:"ต่ำสุดของจุดกราฟ",value:lo?.value??null,detail:lo?.detail||"ไม่มีค่าที่แสดง",percent:pct},
+    {label:"สูงสุดของจุดกราฟ",value:hi?.value??null,detail:hi?.detail||"ไม่มีค่าที่แสดง",percent:pct}
+  ];
+}
+function renderChartSummary(summary){
+  $("kpi").replaceChildren(...(summary||[]).map(item=>{
+    const card=el("div",{className:"card kpi-card"});
+    const label=el("div",{className:"kpi-label",textContent:item.label}),value=item.value;
+    const shown=typeof value==="number"?valueFormat(value)+(item.percent&&Number.isFinite(value)?"%":""):value==null?"–":String(value);
+    const metric=el("b",{textContent:shown,title:value==null?"":String(value)+(item.percent?"%":"")});
+    card.append(label,metric,el("div",{className:"kpi-detail",textContent:item.detail,title:item.detail}));return card;
+  }));
+}
 const snapshot=()=>({search:$("search").value,filters:Object.fromEntries(Object.entries(filters).map(([c,f])=>[c,{set:[...f.set],min:f.min,max:f.max}]))});
 function crossFilter(s,label){
   if(!cols.includes(s.x))return;
@@ -272,11 +304,10 @@ function crossFilter(s,label){
 function draw(){
   const d=data(),fmt=v=>v.toLocaleString("th-TH",{maximumFractionDigits:2});
   $("found").textContent=`พบ ${fmt(d.length)} จาก ${fmt(base().length)} แถว`+($("dedupe").checked?` (หลังลบซ้ำ จากเดิม ${fmt(raw.length)})`:"");
-  const kpis=[["จำนวนแถว",d.length],...kpi.map(c=>["ผลรวม "+c,calc(d,{y:c,agg:"sum"})]),...Object.keys(model.m).map(n=>[n,evalM(n,flt(),d)])];
-  $("kpi").replaceChildren(...kpis.map(([k,v])=>{const c=el("div",{className:"card",textContent:k});c.append(el("b",{textContent:v==null?"–":typeof v==="number"?fmt(v):String(v)}));return c}));
+
   ro.disconnect();charts.forEach(c=>c.destroy());charts=[];$("grid").replaceChildren();
   specs.forEach((s,i)=>{
-    const card=el("div",{className:"card"}),head=el("div",{className:"head"}),set=el("div",{className:"set"}),box=el("div",{className:"box"}),cv=el("canvas"),name=el("input",{className:"title",ariaLabel:"ชื่อกราฟ",value:s.title||""}),warn=el("div",{role:"status"}),grip=el("span",{className:"grip",textContent:"⠿",title:"ลากเพื่อย้าย"});
+    const card=el("div",{className:"card",tabIndex:0}),head=el("div",{className:"head"}),set=el("div",{className:"set"}),box=el("div",{className:"box"}),cv=el("canvas"),name=el("input",{className:"title",ariaLabel:"ชื่อกราฟ",value:s.title||""}),warn=el("div",{role:"status"}),grip=el("span",{className:"grip",textContent:"⠿",title:"ลากเพื่อย้าย"});
     head.append(grip,name);
     if(specs.length>1)head.append(el("button",{textContent:"ลบ",className:"btn-subtle btn-danger-text",onclick:()=>{specs.splice(i,1);draw()}}));
     let chart,stackAdjusted=false;
@@ -287,10 +318,13 @@ function draw(){
       if(mostly(s.x,day))s.bucket=s.bucket||"day";else delete s.bucket;
       const aggSelect=set.querySelector("[data-k=agg] select");aggSelect.disabled=!!model.m[s.y];aggSelect.title=aggSelect.disabled?"เมชเชอร์ใช้สูตร DAX ของตัวเอง":"";
       const auto=model.m[s.y]?`${s.y} ตาม ${s.x}`:`${s.agg==="count"?"จำนวนแถว":({avg:"ค่าเฉลี่ย ",countd:"นับไม่ซ้ำ ",sum:"ผลรวม ",min:"ต่ำสุด ",max:"สูงสุด "})[s.agg]+s.y} ตาม ${s.x}`;
-      name.placeholder=model.m[s.y]?`${s.y} ตาม ${s.x}`:auto;
+      name.placeholder=model.m[s.y]?`${s.y} ตาม ${s.x}`:auto;card.setAttribute("role","group");card.setAttribute("aria-label",s.title||auto);
       if(chart)chart.destroy();
       queueSave();
       const {labels,sets,actual,mode,warning}=displayData(d,s),hasNegative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0)),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
+      const plottedSets=pie&&hasNegative?sets.map(g=>({...g,data:g.data.map(()=>null)})):sets;
+      let summaryCache;card._summary=()=>summaryCache??=(chartSummary(d,s,{labels,sets:plottedSets,mode}));
+      if(i===sel)renderChartSummary(card._summary());
       const type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
       const palette=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
       warn.textContent=!model.m[s.y]&&!["count","countd"].includes(s.agg)&&!numeric().includes(s.y)?`"${s.y}" ไม่ใช่คอลัมน์ตัวเลข ให้เปลี่ยนคอลัมน์ค่า หรือใช้จำนวนแถว`:"";
@@ -305,8 +339,8 @@ function draw(){
       if(mode==="stack100"&&hasNegative)warn.textContent+=" กราฟ 100% ที่มีค่าติดลบคิดสัดส่วนจากผลรวมค่าสัมบูรณ์";
       if(model.m[s.y]){try{measure(s.y,flt(),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
       if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
-      chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:sets.map((g,k)=>{const c=g.name===null?color:palette[k];
-          return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:pie&&hasNegative?g.data.map(()=>null):g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
+      chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:plottedSets.map((g,k)=>{const c=g.name===null?color:palette[k];
+          return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
         options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>crossFilter(s,v))}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),
           plugins:{legend:{display:pie||sets[0].name!==null},tooltip:percentTooltip(mode,actual)}}});
     };
@@ -329,8 +363,8 @@ function draw(){
     field("ชนิดกราฟ","type",TYPES.map(([v,n])=>[v,n]));
     s.color=s.color||"green";
     field("สี","color",[["green","เขียว"],["blue","น้ำเงิน"],["purple","ม่วง"],["orange","ส้ม"]]);
-    name.oninput=()=>{s.title=name.value;if(!s.series){chart.data.datasets[0].label=name.value||name.placeholder;chart.update()}queueSave()};
-    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;card._display=mode=>{if(!displayModes.some(([v])=>v===mode)||isStack100(s)||s.displayMode===mode)return;s.displayMode=mode;paint()};card._sort=value=>{if(!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};card.addEventListener("pointerdown",()=>pick(i));
+    name.oninput=()=>{s.title=name.value;card.setAttribute("aria-label",s.title||name.placeholder);if(!s.series){chart.data.datasets[0].label=name.value||name.placeholder;chart.update()}queueSave()};
+    box.append(cv);card.append(head,set,warn,box);$("grid").append(card);card._set=set;card._name=name;card._display=mode=>{if(!displayModes.some(([v])=>v===mode)||isStack100(s)||s.displayMode===mode)return;s.displayMode=mode;paint()};card._sort=value=>{if(!["x","valueAsc","value","none"].includes(value)||s.sort===value)return;s.sort=value;paint()};card.addEventListener("pointerdown",()=>pick(i));card.addEventListener("focusin",()=>pick(i));
     if(presenting())place(card,grip,s,i);
     paint();
   });

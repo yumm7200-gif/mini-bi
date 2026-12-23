@@ -62,5 +62,24 @@ check(chartScales({type:"hbar"},"total").x.ticks.callback(25),"25%");check(chart
 const tooltip=percentTooltip("total",[{data:[200]}]);check(tooltip.callbacks.label({datasetIndex:0,dataIndex:0,dataset:{label:"ยอด"},raw:20}),"ยอด: 20% (ค่าจริง 200)");
 check(percentTooltip("actual",[]),{});
 
+
+raw=[{Cat:"A",Sales:100,Cost:60},{Cat:"A",Sales:200,Cost:80},{Cat:"B",Sales:700,Cost:250},{Cat:"C",Sales:null,Cost:null}];cols=Object.keys(raw[0]);filters={};cross.clear();
+const cost={x:"Cat",y:"Cost",agg:"sum",type:"bar"},sales={...cost,y:"Sales"};
+const summarize=s=>chartSummary(data(),s,displayData(data(),s));
+let k=summarize(cost);check(k.length,4);check(k.map(x=>x.value),[3,390,140,250]);check(k[1].label,"ผลรวม Cost");check(k[2].detail,"A");check(k[3].detail,"B");
+check(summarize(sales).map(x=>x.value),[3,1000,300,700]);
+check(summarize({...cost,agg:"avg"}).map(x=>x.value),[3,130,70,250]); // overall average is weighted by source rows
+check(summarize({...cost,agg:"min"}).map(x=>x.value),[3,60,60,250]);
+check(summarize({...cost,agg:"max"}).map(x=>x.value),[3,250,80,250]);
+check(summarize({...cost,agg:"count"}).map(x=>x.value),[3,4,1,2]);
+check(summarize({...cost,agg:"countd"}).map(x=>x.value),[3,3,0,2]);
+filters.Cat={set:new Set(["A"]),min:"",max:""};check(summarize(cost).map(x=>x.value),[1,140,140,140]);check(summarize(cost)[0].detail,"จาก 2 แถวหลังกรอง");filters={};
+const percentK=summarize({...cost,displayMode:"total"});check(percentK[1].value,390);check(percentK[2].percent,true);approx(percentK[2].value,140/390*100);approx(percentK[3].value,250/390*100);
+const maxK=summarize({...cost,displayMode:"max"});check(maxK[3].value,100);check(maxK[3].percent,true);
+model.m.CostRatio="DIVIDE(SUM([Cost]),SUM([Sales]))";const daxK=summarize({...cost,y:"CostRatio"});check(daxK[1].label,"CostRatio");approx(daxK[1].value,0.39);
+filters.Cat={set:new Set(["MISSING"]),min:"",max:""};check(summarize(cost).map(x=>x.value),[0,null,null,null]);filters={};
+let hidden=displayData(data(),cost);hidden.sets=hidden.sets.map(g=>({...g,data:g.data.map(()=>null)}));check(chartSummary(data(),cost,hidden).map(x=>x.value),[3,390,null,null]);
+raw=[{Cat:"A",Cost:0},{Cat:"B",Cost:-10}];cols=["Cat","Cost"];check(summarize(cost).map(x=>x.value),[2,-10,-10,0]);
+
 console.log("PASS",tests,"assertions");
 `].join('\n'),ctx);
