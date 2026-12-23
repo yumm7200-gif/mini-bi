@@ -293,3 +293,11 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 .cv-port.hot{background:#2563eb;box-shadow:0 0 0 3px #93c5fd}
 .cvp .cv-link-hit,.cvp .cv-link-handle{pointer-events:none}
 @media(max-width:640px){#cvworkspace{gap:5px}#cvpages{flex-basis:96px;padding:3px}.cv-page-head{font-size:10px;gap:2px}.cv-page-head button{min-width:22px;padding:1px 4px}#cvpages .cv-page{padding:3px;gap:2px}.cv-page-preview{width:calc(100% - 16px)}#cvwrap{padding:5px}}
+
+/* Tooltip is outside the canvas hit area and never steals hover or clicks. */
+.bi-chart-tooltip{position:fixed;z-index:500;pointer-events:none!important;background:rgba(30,35,43,.90);color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:8px;box-shadow:0 3px 12px #0002;padding:8px 11px;box-sizing:border-box;width:max-content;overflow:hidden;overflow-wrap:anywhere;font-size:12px;line-height:1.45;transition:none;text-align:left}
+.bi-chart-tooltip[hidden]{display:none!important}
+.bi-tip-title{font-weight:700;margin-bottom:3px}
+.bi-tip-line{display:flex;align-items:flex-start;gap:6px}
+.bi-tip-detail{color:#eef2f7}
+.bi-tip-swatch{display:inline-block;flex:0 0 9px;width:9px;height:9px;margin-top:4px;border-radius:2px;outline:1px solid #fff5}
