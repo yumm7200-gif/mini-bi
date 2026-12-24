@@ -29,4 +29,5 @@ const other=cvSourceContext({file:'sales.csv',table:'extra'},files);eq(other.col
 assert.equal(calc(raw,spec),1887);eq(cols,['category','sales']);assert.equal(model.m.total,'SUM([sales])');
 console.log('PASS: isolated file schemas, same-name DAX measures, source filters, chart point filters, related tables and unchanged active Report');`
 ].join('\n'),ctx);
-assert(canvas.includes('mini-bi-combined'));assert(canvas.includes('spec.src={file:selFile.value'));assert(canvas.includes('const record={name,doc:JSON.parse(JSON.stringify(cv))}'));
+assert(canvas.includes('mini-bi-combined'));assert(canvas.includes('spec.src={file,table:"",report:true}'));assert(canvas.includes('reportCanvasSpec(s,file,type)'));assert(canvas.includes('const record={name,doc:JSON.parse(JSON.stringify(cv))}'));
+

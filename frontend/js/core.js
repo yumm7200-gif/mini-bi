@@ -408,6 +408,42 @@ function chartScales(s,mode,ctx){
   scales[axis]={...scales[axis],ticks:{callback:v=>mode==="actual"?ratioFormat(Number(v)):valueFormat(Number(v))+"%"}};
   return scales;
 }
+// Part-to-whole labels for circular segment charts; the visible data determines
+// the denominator, so legend hide/show and independent filters remain accurate.
+const circularShareTypes=["pie","doughnut","polarArea"];
+function circularShares(values,visible=()=>true){
+  const active=values.map((v,i)=>visible(i)&&Number.isFinite(v)?v:null);
+  if(active.some(v=>v!==null&&v<0))return active.map(()=>null);
+  const total=sumFinite(active.filter(v=>v!==null));
+  return active.map(v=>v!==null&&Number.isFinite(total)&&total>0?v/total*100:null);
+}
+const circularShareText=v=>Number.isFinite(v)?v.toFixed(1)+"%":"";
+function chartCircularShares(chart,index){
+  const dataset=chart.data?.datasets?.[index],values=dataset?.data||[];
+  return circularShares(values,i=>typeof chart.getDataVisibility!=="function"||chart.getDataVisibility(i));
+}
+const circularSharePlugin={id:"biCircularShares",afterDatasetsDraw(chart){
+  if(!circularShareTypes.includes(chart.config.type))return;
+  const ctx=chart.ctx,boxes=[];ctx.save();
+  try{
+    const size=Math.max(10,Math.min(14,Math.round(Math.min(chart.width,chart.height)/23)));
+    ctx.font="600 "+size+"px "+(Chart.defaults.font.family||"sans-serif");ctx.textAlign="center";ctx.textBaseline="middle";ctx.lineJoin="round";ctx.lineWidth=2.5;ctx.strokeStyle="rgba(0,0,0,.7)";ctx.fillStyle="#fff";
+    chart.data.datasets.forEach((dataset,index)=>{
+      if(!chart.isDatasetVisible(index))return;
+      const shares=chartCircularShares(chart,index),meta=chart.getDatasetMeta(index);
+      meta.data.forEach((arc,i)=>{
+        const share=shares[i];if(!(share>0)||arc.hidden||!arc.getProps)return;
+        const p=arc.getProps(["x","y","startAngle","endAngle","innerRadius","outerRadius"],false),span=Math.abs(p.endAngle-p.startAngle),radius=p.innerRadius+(p.outerRadius-p.innerRadius)*.62,angle=(p.startAngle+p.endAngle)/2;
+        const label=circularShareText(share),width=ctx.measureText(label).width+6,height=size+5;
+        if(!Number.isFinite(radius)||p.outerRadius-p.innerRadius<height||radius*Math.min(span,Math.PI)<width)return;
+        const x=p.x+Math.cos(angle)*radius,y=p.y+Math.sin(angle)*radius,b={left:x-width/2,right:x+width/2,top:y-height/2,bottom:y+height/2};
+        if(boxes.some(o=>b.left<o.right&&b.right>o.left&&b.top<o.bottom&&b.bottom>o.top))return;
+        boxes.push(b);ctx.strokeText(label,x,y);ctx.fillText(label,x,y);
+      });
+    });
+  }finally{ctx.restore()}
+}};
+if(typeof Chart!=="undefined")Chart.register(circularSharePlugin);
 /* One non-interactive HTML tooltip, shared by charts but owned by its active chart.
    Positions are CSS viewport pixels (not chart device pixels). */
 function tooltipAxis(anchor,length,gap,preferAfter,regions){
@@ -478,12 +514,17 @@ function installChartTooltip(){
 if(typeof Chart!=="undefined"&&Chart.Tooltip?.positioners)installChartTooltip();
 
 function percentTooltip(mode,actual,s,sourceCtx){
-  const rate=s&&isRatioMetric(s,sourceCtx?.rows||raw,sourceCtx?.model||model);if(mode==="actual"&&!rate)return {};
-  return {callbacks:{label:ctx=>{
+  const rate=s&&isRatioMetric(s,sourceCtx?.rows||raw,sourceCtx?.model||model),callbacks={};
+  if(mode!=="actual"||rate)callbacks.label=ctx=>{
     const raw=actual[ctx.datasetIndex]?.data[ctx.dataIndex],v=ctx.raw,caption=ctx.dataset.label?ctx.dataset.label+": ":"";
     if(mode==="actual")return caption+ratioFormat(v);
     return caption+valueFormat(v)+(Number.isFinite(v)?"%":"")+(Number.isFinite(raw)?" (ค่าจริง "+(rate?ratioFormat(raw):valueFormat(raw))+")":"");
-  }}};
+  };
+  if(circularShareTypes.includes(s?.type))callbacks.afterLabel=ctx=>{
+    const share=chartCircularShares(ctx.chart,ctx.datasetIndex)[ctx.dataIndex];
+    return Number.isFinite(share)?"ส่วนแบ่ง "+circularShareText(share):"";
+  };
+  return Object.keys(callbacks).length?{callbacks}:{};
 }
 // Summarize the currently selected plot. Calculate its overall metric directly on
 // filtered rows (never add averages, distinct counts or ratios from individual groups).
