@@ -190,10 +190,11 @@ function connectorHandles(d,it){
   }refreshConnector(d,it);
 }
 function makeKpi(d,it){
-  const result=kpiItemsFor(it.source,pg(),chartConfigs),index=KPI_KEYS.indexOf(it.metric),item=result?.summary[index];
+  const boardItems=cv.pages.flatMap(page=>page.items);
+  const result=kpiItemsFor(it.source,boardItems,chartConfigs),index=KPI_KEYS.indexOf(it.metric),item=result?.summary[index];
   const label=it.title||item?.label||KPI_TYPES[index]?.[1]||"KPI",accent=it.accent||sourceAccent(it.source);
   d.style.setProperty("--kpi-accent",accent);d.style.background=it.back||"#ffffff";d.style.color=it.color||"#252423";d.style.fontFamily=cvFont(it.ff);
-  const ref=result?.ref||kpiSource(it.source,pg(),chartConfigs),filename=ref?(ref.spec.src?sourceName(ref.spec):it.source?.kind==="canvas"&&it.source.chartId?"ไม่ทราบไฟล์ต้นทาง":sourceName(ref.spec)):it.source?.file||"";
+  const ref=result?.ref||kpiSource(it.source,boardItems,chartConfigs),filename=ref?(ref.spec.src?sourceName(ref.spec):it.source?.kind==="canvas"&&it.source.chartId?"ไม่ทราบไฟล์ต้นทาง":sourceName(ref.spec)):it.source?.file||"";
   const source=el("div",{className:"cv-kpi-source",textContent:ref?.title||"ไม่พบกราฟต้นทาง"});
   const file=el("div",{className:"cv-kpi-file",textContent:filename,title:filename});
   const title=el("div",{className:"cv-kpi-label",textContent:label}),value=el("strong",{className:"cv-kpi-value",textContent:kpiValue(item)});
@@ -304,33 +305,97 @@ Chart.register({id:"cvHover",
 const geo=(d,it)=>{if(it.t==="connector"){refreshConnector(d,it);return}const s=d.style;s.left=it.x+"px";s.top=it.y+"px";s.width=it.w+"px";it.t==="text"?s.minHeight=it.h+"px":s.height=it.h+"px";
   const v=d.querySelector("svg");if(v){const y1=it.flip?it.h:0,y2=it.flip?0:it.h;v.setAttribute("width",it.w);v.setAttribute("height",Math.max(it.h,1));
     v.querySelectorAll("line").forEach(l=>{l.setAttribute("x1",0);l.setAttribute("x2",it.w);l.setAttribute("y1",y1);l.setAttribute("y2",y2)})}};
-const handles=(d,it)=>{if(it.t==="connector"){connectorHandles(d,it);return}(it.t==="line"||it.t==="arrow"?["nw","se"]:["nw","ne","sw","se"]).forEach(k=>{
-  const g=el("div",{className:"h "+k}),line=it.t==="line"||it.t==="arrow";
-  g.onpointerdown=e=>{e.stopPropagation();e.preventDefault();g.setPointerCapture(e.pointerId);
-    const sx=e.clientX,sy=e.clientY,o={x:it.x,y:it.y,w:it.w,h:it.h},ar=o.w/(o.h||1),mh=line?0:12;
-    g.onpointermove=m=>{const dx=(m.clientX-sx)/K,dy=(m.clientY-sy)/K;let w,h,x=o.x,y=o.y;
-      if(k.includes("e"))w=Math.max(12,o.w+dx);else{w=Math.max(12,o.w-dx);x=o.x+o.w-w}
-      if(it.t==="image")h=w/ar;else if(k.includes("s"))h=Math.max(mh,o.h+dy);else h=Math.max(mh,o.h-dy);
-      if(!k.includes("s"))y=o.y+o.h-h;
-      Object.assign(it,{x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)});geo(d,it);refreshConnectors()};
-    g.onpointerup=g.onpointercancel=()=>{g.onpointermove=g.onpointerup=g.onpointercancel=null;if(it.t==="chart"&&it.spec.type==="card")upd(it);save();syncPages()}};
-  d.append(g)})};
+function resizeObject(o,key,dx,dy,type){
+  let {x,y,w,h}=o;const horiz=key.includes("e")||key.includes("w"),vert=key.includes("n")||key.includes("s"),line=["line","arrow"].includes(type),minH=line?0:12;
+  if(horiz){w=Math.max(12,o.w+(key.includes("e")?dx:-dx));if(key.includes("w"))x=o.x+o.w-w}
+  if(type==="image"&&horiz){h=w*(o.h||1)/Math.max(1,o.w);if(key.includes("n"))y=o.y+o.h-h}
+  else if(vert){h=Math.max(minH,o.h+(key.includes("s")?dy:-dy));if(key.includes("n"))y=o.y+o.h-h}
+  return {x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)};
+}
+const handles=(d,it)=>{if(it.t==="connector"){connectorHandles(d,it);return}
+  const keys=["line","arrow"].includes(it.t)?["nw","se"]:it.t==="text"?["nw","n","ne","w","e","sw","s","se"]:["nw","ne","sw","se"];
+  keys.forEach(k=>{
+    const g=el("div",{className:"h "+k,title:it.t==="text"?"ลากเพื่อปรับกล่องข้อความ":"ลากเพื่อปรับขนาด"});
+    g.onpointerdown=e=>{if(e.button!==0)return;e.stopPropagation();e.preventDefault();g.setPointerCapture(e.pointerId);
+      const sx=e.clientX,sy=e.clientY,original={x:it.x,y:it.y,w:it.w,h:it.h},o={...original,h:it.t==="text"?d.offsetHeight:it.h};
+      g.onpointermove=m=>{const next=resizeObject(o,k,(m.clientX-sx)/K,(m.clientY-sy)/K,it.t);Object.assign(it,next);geo(d,it);
+        if(it.t==="text"){const content=Math.max(12,d.querySelector(".tx")?.scrollHeight||12),side=k==="w"||k==="e";it.h=side?content:Math.max(next.h,content);if(k.includes("n"))it.y=o.y+o.h-it.h;geo(d,it)}
+        refreshConnectors()};
+      const end=cancel=>{g.onpointermove=g.onpointerup=g.onpointercancel=g.onlostpointercapture=null;if(cancel){Object.assign(it,original);geo(d,it);refreshConnectors()}if(!cancel){if(it.t==="chart"&&it.spec.type==="card")upd(it);save();syncPages()}};
+      g.onpointerup=()=>end(false);g.onpointercancel=g.onlostpointercapture=()=>end(true)};
+    d.append(g)})};
+function selectionRect(a,b){return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y)}}
+function boundsOverlap(a,b){return a.x<=b.x+b.w&&a.x+a.w>=b.x&&a.y<=b.y+b.h&&a.y+a.h>=b.y}
+function selectionMembers(items,ids){const set=new Set(ids),groups=new Set(items.filter(i=>set.has(i.id)&&i.g).map(i=>i.g));return items.filter(i=>set.has(i.id)||i.g&&groups.has(i.g)).map(i=>i.id)}
+function marqueeIds(items,rect,bounds=itemBounds){
+  return selectionMembers(items,items.filter(i=>{
+    if(i.hide||i.lock)return false;
+    if(i.t==="connector"){const g=connectorGeometry(i,items,bounds),p=g.points;return p.some((a,index)=>index>0&&boundsOverlap(rect,selectionRect(p[index-1],a)))||g.handles.some(a=>boundsOverlap(rect,{...a,w:0,h:0}))}
+    return boundsOverlap(rect,bounds(i));
+  }).map(i=>i.id));
+}
+function setCanvasSelection(ids,primary=null,refresh=true){
+  const expanded=selectionMembers(pg(),ids);M.clear();for(const id of expanded)M.add(id);S=M.has(primary)?primary:[...M].at(-1)||null;
+  stage().querySelectorAll(".cvi").forEach(n=>{n.classList.toggle("msel",M.has(n.dataset.id));n.classList.toggle("sel",n.dataset.id===S);n.querySelectorAll(".h").forEach(h=>h.remove())});
+  const it=cur(),node=it&&findNode(it.id);if(node&&!it.lock&&M.size===1&&!P)handles(node,it);
+  if(refresh)sync();
+}
+function startMarquee(e){
+  const st=stage();if(e.target!==st||P||e.button!==0||panMode&&matchMedia("(max-width: 1000px)").matches)return;
+  e.preventDefault();const start=pagePoint(e),initial=e.shiftKey||e.ctrlKey||e.metaKey?[...M]:[],original=[...M],primary=S;
+  const box=el("div",{className:"cv-marquee"});st.append(box);st.setPointerCapture(e.pointerId);
+  let dragged=false;
+  const update=m=>{const pos=pagePoint(m),rect=selectionRect(start,pos);if(!dragged&&Math.hypot(rect.w,rect.h)*K<4)return;dragged=true;
+    Object.assign(box.style,{left:rect.x+"px",top:rect.y+"px",width:rect.w+"px",height:rect.h+"px"});
+    const selected=[...new Set([...initial,...marqueeIds(pg(),rect,liveBounds)])];if(selected.length!==M.size||selected.some(id=>!M.has(id)))setCanvasSelection(selected,null,false)};
+  const finish=(m,cancel)=>{st.onpointermove=st.onpointerup=st.onpointercancel=st.onlostpointercapture=null;if(!cancel&&m)update(m);box.remove();
+    if(cancel)setCanvasSelection(original,primary);else if(!dragged)setCanvasSelection(initial,primary);else sync()};
+  st.onpointermove=update;st.onpointerup=m=>finish(m,false);st.onpointercancel=st.onlostpointercapture=()=>finish(null,true);
+}
+// Move IDs, not copies. Internal anchors remain attached; cross-slide endpoints
+// become free at their last position. KPI links stay keyed by object/chart ID.
+function movePageObjects(pages,from,to,ids,bounds=itemBounds){
+  if(from===to||!pages[from]||!pages[to])return [];
+  const items=pages[from].items,chosen=new Set(selectionMembers(items,ids)),moved=items.filter(i=>chosen.has(i.id));
+  if(!moved.length||moved.some(i=>i.lock))return [];
+  const stay=items.filter(i=>!chosen.has(i.id));
+  for(const link of items.filter(i=>i.t==="connector"))for(const key of ["start","end"]){
+    const a=link[key]?.anchor;if(a&&chosen.has(link.id)!==chosen.has(a.id))link[key]=endPoint(link[key],items,bounds);
+  }
+  pages[from].items=stay;pages[to].items.push(...moved);return moved.map(i=>i.id);
+}
+function moveSelectionToPage(index){
+  const ids=movePageObjects(cv.pages,cv.cur,index,M.size?[...M]:[S],liveBounds);
+  if(!ids.length)return false;cv.cur=index;M.clear();ids.forEach(id=>M.add(id));S=ids.at(-1);save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"});return true;
+}
+function pageDropTarget(x,y){
+  const rail=$("cvpages");if(!rail)return null;const r=rail.getBoundingClientRect();if(x<r.left||x>r.right||y<r.top||y>r.bottom)return null;
+  return [...rail.querySelectorAll(".cv-page")].find(n=>{const b=n.getBoundingClientRect();return Number(n.dataset.pageIndex)!==cv.cur&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom})||null;
+}
+function highlightPageDrop(target){$("cvpages")?.querySelectorAll(".cv-drop-target").forEach(n=>n.classList.remove("cv-drop-target"));target?.classList.add("cv-drop-target")}
 const down=(e,it,d)=>{
-  if(P||panMode&&matchMedia("(max-width: 1000px)").matches||e.button>0||e.target.closest(".h")||d.querySelector("[contenteditable=true]"))return;
+  if(P||panMode&&matchMedia("(max-width: 1000px)").matches||e.button>0||e.target.closest(".h,button,input,textarea,select")||d.querySelector("[contenteditable=true]"))return;
   e.preventDefault();if(e.ctrlKey||e.metaKey||e.shiftKey){toggle(it);return}
   if(M.has(it.id)){S=it.id;mark()}else pick(it.id);
-  if(it.lock)return;d.setPointerCapture(e.pointerId);
-  const sx=e.clientX,sy=e.clientY,move=pg().filter(i=>M.has(i.id)&&!i.lock).map(i=>[i,i.x,i.y,i.t==="connector"?JSON.parse(JSON.stringify(i)):null]);
-  d.onpointermove=m=>{const dx=(m.clientX-sx)/K,dy=(m.clientY-sy)/K;for(const [i,x,y,orig] of move){if(orig)moveConnector(i,orig,dx,dy);else{i.x=Math.round(x+dx);i.y=Math.round(y+dy)}const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors()};
-  d.onpointerup=d.onpointercancel=()=>{d.onpointermove=d.onpointerup=d.onpointercancel=null;save();syncPages()}};
+  if(pg().some(i=>M.has(i.id)&&i.lock)||it.lock)return;d.setPointerCapture(e.pointerId);
+  const sx=e.clientX,sy=e.clientY,move=pg().filter(i=>M.has(i.id)).map(i=>[i,i.t==="connector"?JSON.parse(JSON.stringify(i)):{x:i.x,y:i.y}]);let dragged=false;
+  const restore=()=>{for(const [i,o] of move){Object.assign(i,JSON.parse(JSON.stringify(o)));const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors()};
+  const moveTo=m=>{if(!dragged&&Math.hypot(m.clientX-sx,m.clientY-sy)<4)return;dragged=true;
+    const target=pageDropTarget(m.clientX,m.clientY);highlightPageDrop(target);if(target){restore();return}
+    const dx=(m.clientX-sx)/K,dy=(m.clientY-sy)/K;for(const [i,o] of move){if(i.t==="connector")moveConnector(i,o,dx,dy);else{i.x=Math.round(o.x+dx);i.y=Math.round(o.y+dy)}const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors()};
+  const finish=(m,cancel)=>{d.onpointermove=d.onpointerup=d.onpointercancel=d.onlostpointercapture=null;const target=!cancel&&m&&dragged?pageDropTarget(m.clientX,m.clientY):null;highlightPageDrop(null);
+    if(cancel){restore();return}if(target){restore();moveSelectionToPage(Number(target.dataset.pageIndex));return}if(!dragged)return;
+    const r=stage().getBoundingClientRect();if(m.clientX<r.left||m.clientX>r.right||m.clientY<r.top||m.clientY>r.bottom){restore();return}
+    moveTo(m);save();syncPages()};
+  d.onpointermove=moveTo;d.onpointerup=m=>finish(m,false);d.onpointercancel=d.onlostpointercapture=()=>finish(null,true)};
 const edit=(d,it)=>{const t=d.querySelector(".tx");d.querySelectorAll(".h").forEach(x=>x.remove());t.contentEditable="true";t.focus();getSelection().selectAllChildren(t);
   t.onkeydown=e=>{if(e.key==="Escape")t.blur();e.stopPropagation()};
-  t.onblur=()=>{t.contentEditable="false";it.text=t.innerText;save();upd(it)}};
+  t.onblur=()=>{t.contentEditable="false";it.text=t.innerText;it.h=Math.max(it.h||12,t.scrollHeight||12);save();upd(it)}};
 function mk(it){
   const d=el("div",{className:"cvi "+it.t}),s=d.style;d.dataset.id=it.id;s.opacity=it.op??1;
   if(it.t==="connector")makeConnector(d,it);
   else if(it.t==="kpi"){try{makeKpi(d,it)}catch(e){d.textContent="คำนวณ KPI ไม่ได้"}}
-  else if(it.t==="text"){const t=el("div",{className:"tx",textContent:it.text});Object.assign(t.style,{fontFamily:cvFont(it.ff),fontSize:(it.fs||8)+"px",color:it.color,fontWeight:it.bold?700:400,fontStyle:it.italic?"italic":"normal",textDecoration:[it.under&&"underline",it.strike&&"line-through"].filter(Boolean).join(" ")||"none",textAlign:it.align,whiteSpace:"pre-wrap",wordBreak:"break-word",lineHeight:it.lh||1.3,letterSpacing:(it.ls||0)+"px",background:it.back||"transparent"});d.append(t)}
+  else if(it.t==="text"){const t=el("div",{className:"tx",textContent:it.text});Object.assign(t.style,{fontFamily:cvFont(it.ff),fontSize:(it.fs||8)+"px",color:it.color,fontWeight:it.bold?700:400,fontStyle:it.italic?"italic":"normal",textDecoration:[it.under&&"underline",it.strike&&"line-through"].filter(Boolean).join(" ")||"none",textAlign:it.align,whiteSpace:"pre-wrap",wordBreak:"normal",overflowWrap:"anywhere",lineHeight:it.lh||1.3,letterSpacing:(it.ls||0)+"px",background:it.back||"transparent"});d.append(t)}
   else if(it.t==="rect"||it.t==="ellipse"){s.background=it.nofill?"transparent":it.fill;s.border=`${it.sw}px solid ${it.stroke}`;s.borderRadius=it.t==="ellipse"?"50%":(it.r||0)+"px"}
   else if(it.t==="poly"){const f=el("div");f.style.cssText="width:100%;height:100%";f.style.background=it.fill;f.style.clipPath=`polygon(${SHAPES[it.shape]})`;d.append(f)}
   else if(it.t==="line"||it.t==="arrow"){const a=it.t==="arrow";
@@ -339,13 +404,11 @@ function mk(it){
   else{const b=el("div",{className:"cvb"}),c=el("canvas");b.append(c);const h=el("div",{className:"cvt",textContent:it.spec.title||autoName(it.spec)});Object.assign(h.style,{fontFamily:cvFont(it.ff),fontSize:(it.tfs||14)+"px",color:it.tc||""});d.style.fontFamily=cvFont(it.ff);d.append(h);if(it.spec.src){const badge=el("div",{className:"cv-source-badge",textContent:sourceName(it.spec),title:sourceName(it.spec)});d.append(badge)}if(!P&&it.spec.type!=="rawtable"){const ctx=it.spec.src?sourceContext(it.spec):null;if(ctx||!it.spec.src){const warn=el("div",{className:"visual-soft-warning cv-chart-warning",role:"status"});renderSoftWarning(warn,it.spec,visualWarnings(it.spec,data(it.spec,ctx),ctx).join(" · "),save);d.append(warn)}}d.append(b);
     d._go=["rawtable","card","table"].includes(it.spec.type)&&it.spec.src?async()=>{try{d._ch=await cvDraw(it,b,sourceContext(it.spec))}catch(e){b.textContent="วาดกราฟไม่ได้: "+e.message}}:()=>{d._ch=mkChart(c,it.spec,b)}}
   geo(d,it);if(it.hide)s.display="none";if(M.has(it.id)&&!P)d.classList.add("msel");d.onpointerdown=e=>down(e,it,d);d.ondblclick=()=>{if(P)return;if(it.t==="text")edit(d,it);else if(it.t==="chart")openChartPreview(it.spec,it)};
-  d.oncontextmenu=e=>{if(P||d.querySelector("[contenteditable=true]"))return;e.preventDefault();e.stopPropagation();pick(it.id);menu(e.clientX,e.clientY,true)};
-  if(it.id===S&&!P){d.classList.add("sel");if(!it.lock)handles(d,it)}
+  d.oncontextmenu=e=>{if(P||d.querySelector("[contenteditable=true]"))return;e.preventDefault();e.stopPropagation();if(!M.has(it.id))pick(it.id);else{S=it.id;mark()}menu(e.clientX,e.clientY,true)};
+  if(it.id===S&&!P){d.classList.add("sel");if(!it.lock&&M.size<=1)handles(d,it)}
   return d}
 function upd(it){const o=stage().querySelector(`[data-id="${it.id}"]`);if(!o)return;o._ch?.destroy();const n=mk(it);o.replaceWith(n);n._go?.();if(it.t==="chart")for(const k of pg().filter(i=>i.t==="kpi"&&i.source?.kind==="canvas"&&i.source.id===it.id)){const d=findNode(k.id);if(d)d.replaceWith(mk(k))}refreshConnectors();syncPages()}
-function pick(id){M.clear();const t=pg().find(i=>i.id===id);if(t)mates(t).forEach(i=>M.add(i));
-  stage().querySelectorAll(".cvi.sel").forEach(x=>{x.classList.remove("sel");x.querySelectorAll(".h").forEach(h=>h.remove())});S=id;
-  const it=cur(),n=it&&stage().querySelector(`[data-id="${id}"]`);if(n){n.classList.add("sel");if(!it.lock)handles(n,it)}mark()}
+function pick(id){const t=pg().find(i=>i.id===id);setCanvasSelection(t?selectionMembers(pg(),[id]):[],id)}
 // View-only zoom never changes slide coordinates or saved chart data.
 function canvasZoomScale(W,H,aw,ah,presenting,factor){return presenting?Math.min(aw/W,ah/H):Math.min(1,aw/W)*factor}
 function fit(){const [W,H]=cv.size,wrap=$("cvwrap"),compact=matchMedia("(max-width: 1000px)").matches,aw=P?innerWidth:Math.max(1,wrap.clientWidth-(compact?12:26));K=canvasZoomScale(W,H,aw,innerHeight,P,compact?zoomFactor:1);
@@ -354,15 +417,15 @@ function fit(){const [W,H]=cv.size,wrap=$("cvwrap"),compact=matchMedia("(max-wid
 function changeCanvasZoom(factor){const wrap=$("cvwrap");zoomFactor=Math.max(1,Math.min(6,factor));const x=(wrap.scrollLeft+wrap.clientWidth/2)/K,y=(wrap.scrollTop+wrap.clientHeight/2)/K;fit();wrap.scrollLeft=Math.max(0,x*K-wrap.clientWidth/2);wrap.scrollTop=Math.max(0,y*K-wrap.clientHeight/2)}
 function render(){const st=stage();st.querySelectorAll(".chart").forEach(c=>c._ch?.destroy());st.replaceChildren(...pg().map(i=>{try{return mk(i)}catch(e){console.warn("Canvas item",i.id,e);const fallback=el("div",{className:"cvi cv-broken-item",textContent:"แสดงวัตถุไม่ได้: "+e.message});fallback.dataset.id=i.id;Object.assign(fallback.style,{left:(i.x||0)+"px",top:(i.y||0)+"px",width:(i.w||200)+"px",height:(i.h||100)+"px"});fallback.onpointerdown=()=>{S=i.id};return fallback}}));st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync()}
 const go=i=>{cv.cur=i;S=null;M.clear();save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
-const add=it=>{if(it.t==="chart"&&it.spec){const used=new Set(cv.pages.flatMap(p=>p.items.filter(i=>i.t==="chart").map(i=>i.spec?.chartId)));if(!it.spec.chartId||used.has(it.spec.chartId))it.spec.chartId=newChartId()}M.clear();const n=pg().length%8*30;Object.assign(it,{id:uid(),x:60+n,y:60+n});pg().push(it);S=it.id;save();render()};
-const orderItem=front=>{const items=pg(),it=cur(),index=items.indexOf(it);if(!it||index<0)return;items.splice(index,1);front?items.push(it):items.unshift(it);save();render()};
-const del=()=>{const it=cur(),ids=M.size?M:new Set(it?[it.id]:[]);const keep=pg().filter(i=>!ids.has(i.id)||i.lock);if(keep.length===pg().length)return;detachLinks(pg(),new Set(pg().filter(i=>!keep.includes(i)).map(i=>i.id)),liveBounds);cv.pages[cv.cur].items=keep;M.clear();S=null;save();render()};
-const mates=t=>t.g?pg().filter(i=>i.g===t.g).map(i=>i.id):[t.id];
-function mark(){stage().querySelectorAll(".cvi").forEach(n=>n.classList.toggle("msel",M.has(n.dataset.id)));sync()}
-function toggle(it){const ids=mates(it),on=M.has(it.id);ids.forEach(i=>on?M.delete(i):M.add(i));S=on?[...M].pop()||null:it.id;render()}
-function grp(on){const sel=pg().filter(i=>M.has(i.id));if(!sel.length||(on&&sel.length<2))return;const g=uid();
-  if(on){const at=pg().indexOf(sel[sel.length-1])-sel.length+1,rest=pg().filter(i=>!M.has(i.id));sel.forEach(i=>i.g=g);rest.splice(at,0,...sel);cv.pages[cv.cur].items=rest}else sel.forEach(i=>delete i.g);
-  save();render()}
+const add=it=>{if(it.t==="chart"&&it.spec){const used=new Set(cv.pages.flatMap(p=>p.items.filter(i=>i.t==="chart").map(i=>i.spec?.chartId)));if(!it.spec.chartId||used.has(it.spec.chartId))it.spec.chartId=newChartId()}M.clear();const n=pg().length%8*30;Object.assign(it,{id:uid(),x:60+n,y:60+n});pg().push(it);M.add(it.id);S=it.id;save();render()};
+const orderItem=front=>{const items=pg(),it=cur();if(!it)return;const ids=new Set(M.size?[...M]:[it.id]),selected=items.filter(i=>ids.has(i.id)),rest=items.filter(i=>!ids.has(i.id));cv.pages[cv.cur].items=front?[...rest,...selected]:[...selected,...rest];save();render()};
+const del=()=>{const it=cur(),ids=M.size?M:new Set(it?[it.id]:[]);if(pg().some(i=>ids.has(i.id)&&i.lock))return;const keep=pg().filter(i=>!ids.has(i.id));if(keep.length===pg().length)return;detachLinks(pg(),new Set(pg().filter(i=>!keep.includes(i)).map(i=>i.id)),liveBounds);cv.pages[cv.cur].items=keep;M.clear();S=null;save();render()};
+const mates=t=>selectionMembers(pg(),[t.id]);
+function mark(){setCanvasSelection([...M],S)}
+function toggle(it){const ids=mates(it),on=M.has(it.id),next=new Set(M);ids.forEach(i=>on?next.delete(i):next.add(i));setCanvasSelection([...next],on?null:it.id)}
+function grp(on){const ids=new Set(selectionMembers(pg(),M.size?[...M]:[S])),sel=pg().filter(i=>ids.has(i.id));if(!sel.length||on&&(sel.length<2||sel.some(i=>i.lock))||!on&&!sel.some(i=>i.g))return;const g=uid();
+  if(on){const at=pg().indexOf(sel[sel.length-1])-sel.length+1,rest=pg().filter(i=>!ids.has(i.id));sel.forEach(i=>i.g=g);rest.splice(at,0,...sel);cv.pages[cv.cur].items=rest}else sel.forEach(i=>delete i.g);
+  M.clear();sel.forEach(i=>M.add(i.id));save();render()}
 function shift(dir){const a=pg(),sel=a.filter(i=>M.has(i.id));if(!sel.length)return;const rest=a.filter(i=>!M.has(i.id));let at=a.indexOf(sel[0])+dir;at=Math.max(0,Math.min(rest.length,at));
   const n=rest[dir>0?at-1:at];if(n?.g){const m=rest.filter(i=>i.g===n.g);at=dir>0?rest.indexOf(m[m.length-1])+1:rest.indexOf(m[0])}
   rest.splice(at,0,...sel);cv.pages[cv.cur].items=rest;save();render()}
@@ -399,12 +462,12 @@ function syncPages(){
   const top=q.scrollTop,left=q.scrollLeft,head=el("div",{className:"cv-page-head"}),plus=btn("+",()=>{cv.pages.push({items:[]});go(cv.pages.length-1)});plus.title="เพิ่มหน้า";plus.setAttribute("aria-label","เพิ่มหน้ากระดาษ");
   head.append(el("strong",{textContent:"หน้ากระดาษ"}),plus);
   q.replaceChildren(head,...cv.pages.map((page,i)=>{
-    const b=el("button",{className:"cv-page",onclick:()=>go(i),title:"หน้า "+(i+1),type:"button"});b.setAttribute("aria-pressed",i===cv.cur);b.setAttribute("aria-label","หน้า "+(i+1));
+    const b=el("button",{className:"cv-page",onclick:()=>go(i),title:"หน้า "+(i+1)+" · ลากวัตถุมาวางเพื่อย้ายหน้า",type:"button"});b.dataset.pageIndex=String(i);b.setAttribute("aria-pressed",i===cv.cur);b.setAttribute("aria-label","หน้า "+(i+1));
     b.append(el("span",{className:"cv-page-number",textContent:String(i+1)}),pagePreview(page));return b;
   }));q.scrollTop=top;q.scrollLeft=left;
 }
 function sync(){
-  layers();
+  layers();updateArrangeButtons();
   if(!selTable)return;
   const previousTable=selTable.value,choices=tableChoices();selTable.replaceChildren(...choices.map(([value,textContent])=>el("option",{value,textContent})));selTable.value=choices.some(x=>x[0]===previousTable)?previousTable:choices.some(x=>x[0]===tableKey(current,""))?tableKey(current,""):(choices[0]?.[0]||"");selBoard.value=boardMode;
   $("cvsize").value=SZ.findIndex(z=>z[0]===cv.size[0]&&z[1]===cv.size[1]);$("cvbg").value=cv.bg;$("cvclr").hidden=!pg().some(i=>i.t==="chart"&&i.spec&&chartPointFilter(i.spec,sourceContext(i.spec)));
@@ -412,7 +475,8 @@ function sync(){
   if(kpiTargetStatus){kpiTargetStatus.textContent=ref?ref.title+" · "+sourceName(ref.spec):"เลือกกราฟเมื่อเพิ่ม KPI";kpiTargetStatus.title=kpiTargetStatus.textContent}
   syncPages();
   const p=$("cvprops"),it=cur();p.replaceChildren();
-  if(!it){p.textContent="คลิกวัตถุเพื่อปรับรูปแบบ · คลิกขวาเพื่อจัดเลเยอร์ · ดับเบิลคลิกข้อความเพื่อพิมพ์";return}
+  if(!it){p.textContent="ลากพื้นที่ว่างเพื่อเลือกหลายวัตถุ · คลิกขวาเพื่อจัดกลุ่ม · ลากวัตถุไปยังหน้ากระดาษด้านข้าง";return}
+  if(M.size>1){const selected=pg().filter(i=>M.has(i.id)),locked=selected.some(i=>i.lock),g=ribbonButton("group","รวมกลุ่ม",()=>grp(true)),u=ribbonButton("ungroup","แยกกลุ่ม",()=>grp(false)),m=ribbonButton("movePage","ย้ายไปหน้า",openMovePage);g.disabled=locked;u.disabled=!selected.some(i=>i.g);m.disabled=locked||cv.pages.length<2;p.append(el("strong",{textContent:"เลือก "+M.size+" วัตถุ"}),g,u,m);return}
   const L=(t,n)=>{const l=el("label",{textContent:t+" "});l.append(n);p.append(l)},set=(k,v)=>{it[k]=v;upd(it);save()},
     inp=(k,type,ex={})=>{const i=el("input",{type,...ex,value:it[k]??""});i.oninput=()=>set(k,["number","range"].includes(type)?+i.value:i.value);return i};
   const choose=(list,val,fn)=>{const q=el("select");for(const [v,t] of list)q.append(el("option",{value:v,textContent:t}));q.value=val;q.onchange=()=>fn(q.value);return q},
@@ -450,9 +514,9 @@ function sync(){
       if(!isStack100(s))L("แสดงค่าเป็น",choose(displayModes,displayMode(s),v=>re("displayMode",v)));
     }}
   if(it.t==="kpi"){
-    const source=sourceChoice(it.source),options=linkSourceChoices();
-    if(!options.some(x=>x[0]===source))options.push([source,"ไม่พบกราฟต้นทาง"]);
-    L("กราฟต้นทาง",choose(options,source,v=>{const choice=parseSource(v);it.source=choice?.kind==="canvas"?selectedCanvasKpiSource(pg(),choice.id)||choice:choice;it.accent=sourceAccent(it.source);upd(it);save();sync()}));
+    const source=sourceChoice(it.source),options=linkSourceChoices(),all=cv.pages.flatMap(page=>page.items);
+    if(!options.some(x=>x[0]===source)){const found=kpiSource(it.source,all,chartConfigs);options.push([source,found?"Canvas · "+found.title+" (หน้าอื่น)":"ไม่พบกราฟต้นทาง"])}
+    L("กราฟต้นทาง",choose(options,source,v=>{const choice=parseSource(v);it.source=choice?.kind==="canvas"?selectedCanvasKpiSource(all,choice.id)||choice:choice;it.accent=sourceAccent(it.source);upd(it);save();sync()}));
     L("ตัวชี้วัด",choose(KPI_TYPES,it.metric,v=>{set("metric",v);sync()}));
     const title=el("input",{type:"text",value:it.title||"",placeholder:"ชื่ออัตโนมัติ"});title.onchange=()=>set("title",title.value);L("ชื่อ KPI",title);
     font();L("สีประจำกล่อง",inp("accent","color"));L("พื้น",inp("back","color"));L("สีข้อความ",inp("color","color"));L("ขนาดตัวเลข",inp("fs","number",{min:12,max:100}));
@@ -478,17 +542,26 @@ function sync(){
 let clip=null,tab="แทรก";
 const SHAPES={triangle:"50% 0,100% 100%,0 100%",diamond:"50% 0,100% 50%,50% 100%,0 50%",pentagon:"50% 0,100% 38%,82% 100%,18% 100%,0 38%",hexagon:"25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%",
   star:"50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%",block:"0 25%,60% 25%,60% 0,100% 50%,60% 100%,60% 75%,0 75%"};
-const copy=()=>{const it=cur();if(it)clip=JSON.stringify(it)};
-const paste=()=>{if(!clip)return;const it=JSON.parse(clip);delete it.g;if(it.spec){delete it.spec.pointFilter;it.spec.chartId=newChartId()}M.clear();if(it.t==="connector"){for(const k of ["start","end"])it[k]=endPoint(it[k],pg(),liveBounds);moveConnector(it,JSON.parse(JSON.stringify(it)),20,20);it.id=uid()}else Object.assign(it,{id:uid(),x:it.x+20,y:it.y+20});clip=JSON.stringify(it);pg().push(it);S=it.id;save();render()};
-const dup=()=>{copy();paste()};
-const step=n=>{const a=pg(),i=a.indexOf(cur()),j=i+n;if(i<0||j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save();render()};
+const copy=()=>{const ids=new Set(M.size?[...M]:[S]),items=pg().filter(i=>ids.has(i.id));if(!items.length)return;
+  const out=JSON.parse(JSON.stringify(items));for(const i of out)if(i.t==="connector")for(const k of ["start","end"])if(i[k]?.anchor&&!ids.has(i[k].anchor.id))i[k]=endPoint(i[k],pg(),liveBounds);clip=JSON.stringify(out)};
+const paste=()=>{if(!clip)return;const items=clonePageItems(JSON.parse(clip));for(const i of items){if(i.spec)delete i.spec.pointFilter;if(i.t==="connector")moveConnector(i,JSON.parse(JSON.stringify(i)),20,20);else{i.x+=20;i.y+=20}}pg().push(...items);M.clear();items.forEach(i=>M.add(i.id));S=items.at(-1)?.id||null;save();render()};
+const dup=()=>{if(!S)return;copy();paste()};
+const step=n=>shift(n);
+let groupButton,ungroupButton,movePageButton;
+function updateArrangeButtons(){const selected=pg().filter(i=>M.has(i.id)||i.id===S),locked=selected.some(i=>i.lock);if(groupButton)groupButton.disabled=selected.length<2||locked;if(ungroupButton)ungroupButton.disabled=!selected.some(i=>i.g);if(movePageButton)movePageButton.disabled=!selected.length||locked||cv.pages.length<2}
+function openMovePage(){
+  if(!S||cv.pages.length<2||$("cv-move-page")?.open)return;const dlg=el("dialog",{className:"cv-kpi-picker",id:"cv-move-page"}),target=el("select",{ariaLabel:"หน้าปลายทาง"}),actions=el("div",{className:"cv-kpi-picker-actions"});
+  target.append(...cv.pages.map((_,i)=>i===cv.cur?null:el("option",{value:i,textContent:"หน้า "+(i+1)})).filter(Boolean));const board=cv,from=cv.cur,ids=M.size?[...M]:[S];
+  actions.append(btn("ยกเลิก",()=>dlg.close()),btn("ย้ายวัตถุ",()=>{if(cv===board&&cv.cur===from&&ids.every(id=>M.has(id)||id===S))moveSelectionToPage(Number(target.value));dlg.close()}));
+  dlg.append(el("h3",{textContent:"ย้ายวัตถุไปอีกหน้า"}),target,actions);document.body.append(dlg);dlg.addEventListener("close",()=>dlg.remove(),{once:true});dlg.addEventListener("keydown",e=>e.stopPropagation());dlg.showModal();
+}
 const closeMenu=()=>$("cvmenu")?.remove();
 function menu(x,y,onItem){
   closeMenu();const m=el("div",{id:"cvmenu"});m.setAttribute("role","menu");
   const add=(text,fn,off,icon)=>{const b=ribbonButton(icon,text,()=>{closeMenu();fn()},icon==="trash"?"dng":"");b.setAttribute("role","menuitem");b.disabled=!!off;m.append(b)},line=()=>m.append(el("hr"));
-  if(onItem){const i=pg().indexOf(cur()),last=pg().length-1;
-    add("นำมาไว้หน้าสุด",()=>orderItem(true),i===last,"front");add("เลื่อนขึ้น 1 ชั้น",()=>step(1),i===last,"up");add("เลื่อนลง 1 ชั้น",()=>step(-1),i===0,"down");add("ส่งไปไว้หลังสุด",()=>orderItem(false),i===0,"back");line();
-    add("คัดลอก",copy,false,"copy");add("ทำสำเนาวัตถุ",dup,false,"duplicate");add("วาง",paste,!clip,"paste");line();add("ลบ",del,false,"trash")}
+  if(onItem){const items=pg(),selected=items.filter(i=>M.has(i.id)||i.id===S),locked=selected.some(i=>i.lock),atFront=items.slice(-selected.length).every(i=>selected.includes(i)),atBack=items.slice(0,selected.length).every(i=>selected.includes(i));
+    add("นำมาไว้หน้าสุด",()=>orderItem(true),atFront,"front");add("เลื่อนขึ้น 1 ชั้น",()=>step(1),atFront,"up");add("เลื่อนลง 1 ชั้น",()=>step(-1),atBack,"down");add("ส่งไปไว้หลังสุด",()=>orderItem(false),atBack,"back");line();
+    add("รวมกลุ่ม",()=>grp(true),selected.length<2||locked,"group");add("แยกกลุ่ม",()=>grp(false),!selected.some(i=>i.g),"ungroup");add("ย้ายไปหน้าอื่น",openMovePage,locked||cv.pages.length<2,"movePage");line();add("คัดลอก",copy,false,"copy");add("ทำสำเนาวัตถุ",dup,false,"duplicate");add("วาง",paste,!clip,"paste");line();add("ลบ",del,false,"trash")}
   else add("วาง",paste,!clip,"paste");
   V().append(m);m.style.left=Math.max(8,Math.min(x,innerWidth-m.offsetWidth-8))+"px";m.style.top=Math.max(8,Math.min(y,innerHeight-m.offsetHeight-8))+"px";
 }
@@ -500,6 +573,9 @@ function reportCanvasSpec(s,file,type=""){const spec=cloneChartConfig(s);spec.ch
 function previewNewChart(type="bar"){const src=selectedTable(),ctx=cvSourceContext(src,sourceFiles());if(!ctx?.cols.length)return alert("เลือกไฟล์หรือตารางที่มีข้อมูลก่อน");openChartPreview({...cvDefaults(ctx.rows,ctx.model,type),chartId:newChartId(),type,src},null,{allowTemplates:true})}
 function previewReportChart(type){const file=selFile.value,s=fileCharts(file).find(x=>x.chartId===selChart.value);if(!s)return alert("กรุณาเลือกไฟล์และกราฟจาก Report ก่อน");const draft=reportCanvasSpec(s,file,type),ctx=sourceContext(draft);if(ctx&&!draft.axisManual){const m=columnMetadata(draft.x,ctx.rows,ctx.model,draft);if(m.dataType==="numeric"||m.kind==="identifier"){const preset=recommendedVisualPreset(ctx.rows,ctx.model,draft.type);draft.x=preset.x;draft.bucket=preset.bucket;delete draft.pointFilter}}openChartPreview(draft);}
 const CV_RIBBON_ICONS={
+  group:'<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect class="ci-blue" x="6" y="6" width="7" height="7" rx="1"/><rect class="ci-teal" x="11" y="11" width="7" height="7" rx="1"/>',
+  ungroup:'<rect class="ci-blue" x="3" y="3" width="8" height="8" rx="1"/><rect class="ci-teal" x="13" y="13" width="8" height="8" rx="1"/><path d="m9 15-4 4m0-4v4h4m6-10 4-4m-4 0h4v4"/>',
+  movePage:'<rect x="3" y="3" width="11" height="17" rx="2"/><path d="M8 12h13m-4-4 4 4-4 4"/>',
   undo:'<path d="M9 14 3 8l6-6M3 8h10a7 7 0 0 1 0 14h-3"/>',
   redo:'<path d="m15 14 6-6-6-6m6 6H11a7 7 0 0 0 0 14h3"/>',
   front:'<rect x="3" y="3" width="13" height="13" rx="1.5"/><rect class="ci-paper" x="8" y="8" width="13" height="13" rx="1.5"/><path class="ci-blue" d="M14.5 18v-7m-3 3 3-3 3 3"/>',
@@ -726,6 +802,7 @@ function ui(){
   redoButton=ribbonButton("redo","ทำซ้ำ",()=>historyStep(true));redoButton.title="Redo (Ctrl+Y / Ctrl+Shift+Z)";
   group(home,"ประวัติ",undoButton,redoButton);updateHistoryButtons();
   group(home,"คลิปบอร์ด",ribbonButton("paste","วาง",paste),ribbonButton("copy","คัดลอก",copy),ribbonButton("duplicate","ทำสำเนาวัตถุ",dup),ribbonButton("trash","ลบ",del,"dng"));
+  groupButton=ribbonButton("group","รวมกลุ่ม",()=>grp(true));groupButton.title="รวมกลุ่ม (Ctrl+G)";ungroupButton=ribbonButton("ungroup","แยกกลุ่ม",()=>grp(false));ungroupButton.title="แยกกลุ่ม (Ctrl+Shift+G)";movePageButton=ribbonButton("movePage","ย้ายไปหน้า",openMovePage);group(home,"จัดวัตถุ",groupButton,ungroupButton,movePageButton);updateArrangeButtons();
   group(home,"หน้า",ribbonButton("page","หน้าใหม่",()=>{cv.pages.push({items:[]});go(cv.pages.length-1)}),
     ribbonButton("pageCopy","ทำสำเนาหน้า",()=>{cv.pages.splice(cv.cur+1,0,{items:clonePageItems(pg())});go(cv.cur+1)}),
     ribbonButton("trash","ลบหน้า",()=>{if(cv.pages.length>1&&confirm("ลบหน้านี้?")){cv.pages.splice(cv.cur,1);go(Math.min(cv.cur,cv.pages.length-1))}},"dng"));
@@ -763,7 +840,7 @@ function ui(){
 
   const nav=el("div",{id:"cvnav"});nav.append(btn("‹",()=>cv.cur>0&&go(cv.cur-1)),el("span",{id:"cvpn"}),btn("›",()=>cv.cur<cv.pages.length-1&&go(cv.cur+1)),
     Object.assign(btn("ล้างตัวกรองจากการคลิก",()=>{for(const i of pg())if(i.t==="chart")delete i.spec.pointFilter;save();render()}),{id:"cvclr"}),btn("✕ ออก",()=>present(false)));
-  const w=el("div",{id:"cvwrap"}),z=el("div",{id:"cvsizer"}),st=el("div",{id:"cvstage"});V().querySelector("#cvlayers")?.remove();document.body.append(...($("cvlayers")?[]:[el("aside",{id:"cvlayers",hidden:true})]));st.onpointerdown=e=>{if(e.target===st&&!P&&!(panMode&&matchMedia("(max-width: 1000px)").matches))pick(null)};
+  const w=el("div",{id:"cvwrap"}),z=el("div",{id:"cvsizer"}),st=el("div",{id:"cvstage"});V().querySelector("#cvlayers")?.remove();document.body.append(...($("cvlayers")?[]:[el("aside",{id:"cvlayers",hidden:true})]));st.onpointerdown=startMarquee;
   w.oncontextmenu=e=>{if(P||panMode&&matchMedia("(max-width: 1000px)").matches)return;e.preventDefault();pick(null);menu(e.clientX,e.clientY,false)};z.append(st);w.append(z);
   const workspace=el("div",{id:"cvworkspace"}),rail=el("aside",{id:"cvpages",ariaLabel:"หน้ากระดาษ"});workspace.append(rail,w);
   const zoom=el("div",{id:"cv-mobile-zoom",ariaLabel:"ซูมและเลื่อนสไลด์"}),minus=btn("−",()=>changeCanvasZoom(zoomFactor/1.35)),plus=btn("+",()=>changeCanvasZoom(zoomFactor*1.35)),reset=btn("พอดี",()=>changeCanvasZoom(1)),pan=btn("เลื่อน",()=>{panMode=!panMode;w.classList.toggle("cv-pan-mode",panMode);pan.setAttribute("aria-pressed",String(panMode))});
@@ -773,7 +850,7 @@ function ui(){
   v.replaceChildren(ribbon,workspace,nav,fi);show(tab);
   railObserver?.disconnect();railObserver=new ResizeObserver(()=>{v.style.setProperty("--cv-ribbon-height",ribbon.offsetHeight+"px");if(!v.hidden&&stage())fit()});railObserver.observe(ribbon);
 }
-async function present(b){closeMenu();P=b;V().classList.toggle("cvp",b);S=null;
+async function present(b){closeMenu();P=b;V().classList.toggle("cvp",b);S=null;M.clear();
   if(b){try{await document.documentElement.requestFullscreen()}catch{}}else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   render();$("cvpn").textContent=""}
 const _sync=sync;sync=function(){_sync();const n=$("cvpn");if(n)n.textContent=`${cv.cur+1} / ${cv.pages.length}`};
@@ -784,7 +861,7 @@ addEventListener("keydown",e=>{if(V().hidden||document.getElementById("cv-chart-
   if((e.key==="Delete"||e.key==="Backspace")&&S&&!e.target.closest("input,textarea,select,[contenteditable=true]"))del();
   else if(e.key==="Escape"){closeMenu();if(S)pick(null)}
   else if((e.ctrlKey||e.metaKey)&&!e.target.closest("input,textarea,select,[contenteditable=true]")){
-    const fn={KeyC:copy,KeyV:paste,KeyD:dup,KeyZ:()=>historyStep(e.shiftKey),KeyY:()=>historyStep(true)}[e.code];if(fn){e.preventDefault();fn()}}});
+    const fn={KeyC:copy,KeyV:paste,KeyD:dup,KeyG:()=>grp(!e.shiftKey),KeyA:()=>setCanvasSelection(pg().filter(i=>!i.hide&&!i.lock).map(i=>i.id)),KeyZ:()=>historyStep(e.shiftKey),KeyY:()=>historyStep(true)}[e.code];if(fn){e.preventDefault();fn()}}});
 const _d=draw;draw=()=>{_d();if(name===boardKey()&&!V().hidden&&stage()&&!stage().querySelector("[contenteditable=true]"))render()};
 function copyFileCanvasPages(pages,file){
   return pages.map(page=>{const items=clonePageItems((page?.items||[]).filter(i=>i!=null));for(const it of items){if(it.t==="chart"&&it.spec&&!it.spec.src)it.spec.src={file,table:"",report:true};if(it.t==="kpi"&&it.source?.kind==="report"&&!it.source.file)it.source.file=file}return {...page,items}});

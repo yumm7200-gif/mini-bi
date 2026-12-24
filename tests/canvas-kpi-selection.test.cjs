@@ -38,6 +38,9 @@ S=null;requestKpis(['max']);let dlg=$('cv-kpi-picker');assert(dlg?.open);assert.
 select.value=reportChoice(files[1].name,'report-other');select.onchange();assert.equal(button(dlg,'เพิ่ม KPI').disabled,false);button(dlg,'เพิ่ม KPI').onclick();assert.equal(cards().length,2);assert.equal(cards()[1].source.file,files[1].name);assert.equal(kpiItemsFor(cards()[1].source,pg(),chartConfigs).summary[3].value,37);
 S=null;requestKpis(['max']);dlg=$('cv-kpi-picker');select=dlg.find(n=>n.tagName==='select');select.value='canvas:'+graph.id;select.onchange();cv.cur=1;button(dlg,'เพิ่ม KPI').onclick();assert.equal(pg().length,0);cv.cur=0;assert.equal(cards().length,2);
 graph.spec.agg='ratio';graph.spec.ratioMeasure={numerator:'amount',denominator:'qty',format:'number'};assert.equal(kpiItemsFor(k.source,pg(),chartConfigs).summary[3].value,1700000);
+// A linked KPI stays live after either its source chart or card moves to another slide.
+cv.pages[0].items=cv.pages[0].items.filter(i=>i.id!==graph.id);cv.pages[1].items.push(graph);
+const movedCard=el('div');makeKpi(movedCard,k);assert.equal(movedCard.find(n=>n.className==='cv-kpi-source').textContent,'คอม');assert.equal(movedCard.find(n=>n.className==='cv-kpi-file').textContent,files[0].name);
 assert.equal(alerts.length,0);console.log('PASS: active Canvas overrides active Report, exact file/chartId, max after chart-local filter, copy remap, explicit picker with no selection, stale page, Ratio Measure');`, '}'
 ].join('\n'),context);
 assert(!canvas.includes('addKpis(parseSource(selKpiChart.value)'));
