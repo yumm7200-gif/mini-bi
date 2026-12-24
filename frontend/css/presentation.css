@@ -1,0 +1,31 @@
+/* One typography contract for editable and read-only slide content.
+   The editor and viewer load the same webfont families before their scripts. */
+#cvstage,#sv-stage {
+  font: 13px/1.45 "Segoe UI","Leelawadee UI","Noto Sans Thai",system-ui,sans-serif;
+  text-size-adjust:none;
+  -webkit-text-size-adjust:none;
+}
+#cvstage .cvi.text .tx,#sv-stage .sv-text {
+  box-sizing:border-box;
+  display:block;
+  width:100%;
+  min-width:0;
+  min-height:1em;
+  margin:0;
+  padding:0;
+  white-space:pre-wrap;
+  word-break:normal;
+  overflow-wrap:anywhere;
+  hyphens:none;
+}
+
+/* One transient ink layer per currently visible slide. */
+.presentation-ink-overlay{position:absolute;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;overflow:hidden}
+.presentation-ink-overlay[data-mode=pen],.presentation-ink-overlay[data-mode=laser]{pointer-events:auto;touch-action:none;cursor:crosshair}
+.presentation-laser-dot{filter:drop-shadow(0 0 5px #ff3030)}
+.presentation-ink-tools{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.presentation-ink-tools label{display:flex;align-items:center;gap:4px;font-size:12px}
+.presentation-ink-tools input[type=color]{width:34px;height:32px;min-height:0;padding:2px;cursor:pointer}
+.presentation-ink-tools button[aria-pressed=true]{background:#dfefff;color:#0759a6;border:1px solid #118dff;font-weight:600}
+[data-theme=dark] .presentation-ink-tools button[aria-pressed=true]{background:#183653;color:#b7dcff}
+.presentation-ink-tools button:disabled{opacity:.5}

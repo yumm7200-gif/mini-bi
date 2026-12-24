@@ -22,3 +22,18 @@
 .sv-kpi{display:flex;flex-direction:column;padding:8px 11px;border:1px solid #d8dde6;border-left:6px solid #118dff;border-radius:8px;gap:2px;overflow:hidden;background:white;color:#252423}.sv-kpi strong{font-size:27px;line-height:1.2;font-variant-numeric:tabular-nums}.sv-kpi small{font-size:10px;line-height:1.25;overflow-wrap:anywhere}.sv-kpi .sv-kpi-label{font-size:13px;font-weight:600}
 .sv-message{padding:8px;font-size:13px;overflow-wrap:anywhere}
 @media(max-width:700px){.sv-view{padding:8px;gap:7px}.sv-toolbar{padding:8px}.sv-tools{width:100%}.sv-tools select{max-width:160px}.sv-tools label{font-size:12px}.sv-workspace{height:calc(100dvh - 305px)}.sv-header{padding:8px 10px}.sv-gate-card{padding:20px}.sv-tools button,.sv-tools select{min-height:44px}}
+
+/* Fullscreen chrome is an overlay, never part of the slide geometry. */
+.sv-view.sv-fullscreen,.sv-view:fullscreen{position:fixed;inset:0;z-index:1000;width:100%;height:100%;min-height:0;max-width:none;max-height:none;margin:0;padding:0;gap:0;background:var(--bg);color:var(--ink);overflow:hidden}
+.sv-view::backdrop{background:var(--bg)}
+.sv-fullscreen .sv-workspace{height:100%;min-height:0;width:100%;flex:1;overflow:hidden;background:var(--bg)}
+.sv-fullscreen #sv-sizer{box-shadow:none}
+.sv-full-controls{position:absolute;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));z-index:5;display:flex;gap:5px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:9px;box-shadow:0 2px 10px #0002}
+.sv-full-controls button{min-height:34px;padding:4px 9px}
+.sv-fullscreen .sv-toolbar{display:none;position:absolute;z-index:4;top:58px;left:12px;right:12px;max-height:calc(100% - 125px);overflow:auto;box-shadow:0 2px 12px #0002}
+.sv-fullscreen.sv-tools-expanded .sv-toolbar{display:flex}
+.sv-fullscreen .sv-status{display:none}
+.sv-fullscreen .sv-navigation{position:absolute;bottom:max(8px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:4;background:var(--card);padding:4px;border:1px solid var(--line);border-radius:9px;box-shadow:0 2px 10px #0002;opacity:.75}
+.sv-fullscreen .sv-navigation:hover,.sv-fullscreen .sv-navigation:focus-within{opacity:1}
+.sv-fullscreen:not(.sv-tools-expanded) .sv-chart.sv-selected{outline:none}
+@media(max-width:700px){.sv-fullscreen .sv-toolbar{left:6px;right:6px;top:58px}.sv-full-controls button{min-height:40px}}
