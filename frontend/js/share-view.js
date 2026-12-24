@@ -26,7 +26,7 @@ function unavailable(){block("ลิงก์ไม่สามารถเป�
 async function init(){
   if(!id)return unavailable();
   block("กำลังตรวจสอบลิงก์","กรุณารอสักครู่");
-  try{meta=await request();if(meta.requiresPassword){$("sv-gate-title").textContent="ลิงก์นี้ต้องใช้รหัสผ่าน";$("sv-gate-description").textContent="กรอกรหัสผ่านที่ได้รับจากผู้แชร์เพื่อเปิดพรีเซนต์";form.hidden=false;status.textContent="";password.focus()}else await open("")}
+  try{meta=await request();if(meta.mode==="edit"){location.replace("/collab?id="+id);return;}if(meta.requiresPassword){$("sv-gate-title").textContent="ลิงก์นี้ต้องใช้รหัสผ่าน";$("sv-gate-description").textContent="กรอกรหัสผ่านที่ได้รับจากผู้แชร์เพื่อเปิดพรีเซนต์";form.hidden=false;status.textContent="";password.focus()}else await open("")}
   catch(e){if([404,410].includes(e.status))unavailable();else block("เชื่อมต่อไม่ได้",e.message,true)}
 }
 function lockFor(seconds){clearInterval(lockTimer);const end=Date.now()+Math.max(1,seconds||600)*1000;const tick=()=>{const s=Math.max(0,Math.ceil((end-Date.now())/1000));$("sv-unlock").disabled=s>0;password.disabled=s>0;status.textContent=s?"ลองใหม่ได้ใน "+Math.floor(s/60)+" นาที "+s%60+" วินาที":"";if(!s)clearInterval(lockTimer)};tick();lockTimer=setInterval(tick,1000)}
@@ -43,7 +43,7 @@ form.onsubmit=e=>{e.preventDefault();if(password.value)open(password.value)};$("
 function watch(){
   clearTimeout(expiryTimer);clearInterval(pollTimer);
   const tick=()=>{if(!doc)return;if(meta.expiresAt){const ms=new Date(meta.expiresAt).getTime()-Date.now();if(ms<=0)return unavailable();expiryTimer=setTimeout(tick,Math.min(ms,2147483647))}};tick();
-  if(doc)pollTimer=setInterval(checkLink,15000);
+  if(doc)pollTimer=setInterval(checkLink,5000);
 }
 async function checkLink(){if(!doc)return;const before=doc;try{await request()}catch(e){if(doc===before&&[404,410].includes(e.status))unavailable()}}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkLink()});

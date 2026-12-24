@@ -13,5 +13,5 @@ ${part(viewer,'function filteredPlot(', 'const shares=')}
 const plot={labels:['N','S'],sets:[{name:null,data:[80,20]}],actual:[{name:null,data:[40,10]}],mode:'total'};
 assert.equal(filteredPlot({id:'a',chart:{plot}}).sets[0].data[0],100);assert.equal(filteredPlot({id:'b',chart:{plot}}).sets[0].data[1],20);
 `,{assert});
-assert(!html.includes('/js/cloud.js'));assert(!html.includes('/js/canvas.js'));assert(html.includes('id="sv-password-form" hidden'));assert(viewer.includes('credentials:"omit"'));assert(!viewer.includes('localStorage'));assert(viewer.includes('setInterval(checkLink,15000)'));
+assert(!html.includes('/js/cloud.js'));assert(!html.includes('/js/canvas.js'));assert(html.includes('id="sv-password-form" hidden'));assert(viewer.includes('credentials:"omit"'));assert(!viewer.includes('localStorage'));assert(viewer.includes('setInterval(checkLink,5000)'));
 console.log('PASS: aggregated chart-only snapshot, hidden objects omitted, raw table only visible page, viewer filter isolated by chart and standalone gate');

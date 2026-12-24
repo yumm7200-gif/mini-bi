@@ -9,10 +9,10 @@ const V=()=>$("canvasview"),stage=()=>$("cvstage"),pg=()=>cv.pages[cv.cur].items
 const cdb=async(m,f)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction("canvas",m),q=f(t.objectStore("canvas"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const SHARED_BOARD="\u0000mini-bi-combined";
 // Each fresh application load starts in the combined workspace. The file Canvas remains selectable.
-const boardKey=()=>boardMode==="shared"?SHARED_BOARD:current;
-let canvasWrite=null;
+const boardKey=()=>collab?"collab":boardMode==="shared"?SHARED_BOARD:current;
+let canvasWrite=null,collab=false;
 async function put(){
-  clearTimeout(T);while(canvasWrite)await canvasWrite;
+  clearTimeout(T);if(collab){if(dirty){dirty=false;window.collabEdited?.()}return;}while(canvasWrite)await canvasWrite;
   if(!dirty||!name)return;
   const record={name,doc:JSON.parse(JSON.stringify(cv))};dirty=false;
   const write=cdb("readwrite",o=>o.put(record));canvasWrite=write;
@@ -31,13 +31,13 @@ window.flushCanvas=async()=>{do{await put()}while(name&&(dirty||canvasWrite))};
 window.canvasCloudState=()=>({boardMode,lastFile:current,route:window.getRoute?.()||"welcome"});
 window.restoreCanvasBoardMode=mode=>{if(mode==="shared"||mode==="file")boardMode=mode};
 window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}cvFiles=cvFiles.filter(f=>f.name!==n);return cdb("readwrite",o=>o.delete(n)).catch(()=>{})};
-const sourceFiles=()=>current?[cvActiveFile(),...cvFiles.filter(f=>f.name!==current)]:cvFiles;
+const sourceFiles=()=>collab?cvFiles:current?[cvActiveFile(),...cvFiles.filter(f=>f.name!==current)]:cvFiles;
 const pageSlicers=(page=cv.cur)=>(cv.pages[page]?.items||[]).filter(i=>i.t==="slicer"&&!i.hide).map(i=>i.slicer);
 const sourceContext=(s,page=cv.cur,skipSlicers=false)=>{const slicers=pageSlicers(page);const src=s?.src||{file:current,table:""};if(!src.file)return null;const ctx=cvSourceContext(src,sourceFiles());return ctx?{...ctx,slicers,skipSlicers}:null};
 function addCanvasSlicer(existing){const sources=tableChoices().map(([key,label])=>{const [file,table]=JSON.parse(key);return {source:{file,table},label}});if(!sources.length)return alert("นำเข้าไฟล์ก่อนเพิ่ม Slicer");const state=existing?.slicer||{source:selectedTable()||sources[0].source};BISlicer.configure({state,sources,context:src=>cvSourceContext(src,sourceFiles()),parseDate:day,parseNum:num,commit:next=>{if(existing){existing.slicer=next;save();render()}else add({t:"slicer",w:270,h:280,slicer:next})}})}
 function openCanvasSlicerPanel(){const d=$("cv-slicer-panel");if(!d)return;const refresh=()=>{const host=d.querySelector(".cv-slicer-panel-list");host.replaceChildren(...pg().filter(i=>i.t==="slicer"&&!i.hide).map(it=>{const st=it.slicer,ctx=cvSourceContext(st.source,sourceFiles()),host=el("div");BISlicer.mount(host,st,ctx?.cols.includes(st.column)?BISlicer.options(ctx.rows,st,day,num):null,next=>{it.slicer=next;save();render();refresh()});return host}));if(!host.children.length)host.textContent="ไม่มี Slicer ในหน้านี้"};d.replaceChildren(el("h2",{textContent:"ตัวกรองบนหน้านี้"}),BISlicer.button("ล้างทั้งหมด","clear",()=>{clearCanvasSlicers();refresh()}),el("div",{className:"cv-slicer-panel-list"}),btn("ปิด",()=>d.close()));refresh();if(!d.open)d.showModal()}
 function clearCanvasSlicers(){for(const it of pg())if(it.t==="slicer")it.slicer=BISlicer.reset(it.slicer);save();render()}
-const fileCharts=file=>file===current?specs:(sourceFiles().find(f=>f.name===file)?.specs||[]);
+const fileCharts=file=>!collab&&file===current?specs:(sourceFiles().find(f=>f.name===file)?.specs||[]);
 const sourceName=s=>s.src?s.src.file+(s.src.table?" › "+s.src.table:""):current;
 const tableKey=(file,table)=>JSON.stringify([file,table||""]);
 function tableChoices(){return sourceFiles().flatMap(f=>[[tableKey(f.name,""),f.name],...Object.keys(f.model?.t||{}).map(t=>[tableKey(f.name,t),f.name+" › "+t])])}
@@ -420,12 +420,15 @@ function mk(it){
   else if(it.t==="rect"||it.t==="ellipse"){s.background=it.nofill?"transparent":it.fill;s.border=`${it.sw}px solid ${it.stroke}`;s.borderRadius=it.t==="ellipse"?"50%":(it.r||0)+"px"}
   else if(it.t==="poly"){const f=el("div");f.style.cssText="width:100%;height:100%";f.style.background=it.fill;f.style.clipPath=`polygon(${SHAPES[it.shape]})`;d.append(f)}
   else if(it.t==="line"||it.t==="arrow"){const a=it.t==="arrow";
-    d.innerHTML=`<svg style="position:absolute;left:0;top:0;overflow:visible">${a?`<defs><marker id="m${it.id}" markerWidth="4" markerHeight="4" refX="3" refY="2" orient="auto"><path d="M0,0L4,2L0,4z" fill="${it.stroke}"/></marker></defs>`:""}<line stroke="${it.stroke}" stroke-width="${it.sw}" stroke-linecap="round"${a?` marker-end="url(#m${it.id})"`:""}/><line stroke="transparent" stroke-width="${Math.max(16,it.sw)}"/></svg>`}
+    const ns="http://www.w3.org/2000/svg",make=(tag,attrs)=>{const n=document.createElementNS(ns,tag);for(const [key,value] of Object.entries(attrs))n.setAttribute(key,String(value));return n};
+    const svg=make("svg",{style:"position:absolute;left:0;top:0;overflow:visible"});if(a){const defs=make("defs",{}),marker=make("marker",{id:"m"+it.id,markerWidth:4,markerHeight:4,refX:3,refY:2,orient:"auto"});marker.append(make("path",{d:"M0,0L4,2L0,4z",fill:it.stroke}));defs.append(marker);svg.append(defs)}
+    const line=make("line",{stroke:it.stroke,"stroke-width":it.sw,"stroke-linecap":"round"});if(a)line.setAttribute("marker-end","url(#m"+it.id+")");svg.append(line,make("line",{stroke:"transparent","stroke-width":Math.max(16,it.sw)}));d.append(svg)}
+
   else if(it.t==="image"){const i=el("img",{src:it.src,draggable:false});i.style.cssText="width:100%;height:100%;display:block;pointer-events:none";d.append(i)}
   else{const b=el("div",{className:"cvb"}),c=el("canvas");b.append(c);const h=el("div",{className:"cvt",textContent:it.spec.title||autoName(it.spec)});Object.assign(h.style,{fontFamily:cvFont(it.ff),fontSize:(it.tfs||14)+"px",color:it.tc||""});d.style.fontFamily=cvFont(it.ff);d.append(h);if(it.spec.src){const badge=el("div",{className:"cv-source-badge",textContent:sourceName(it.spec),title:sourceName(it.spec)});d.append(badge)}if(!P&&it.spec.type!=="rawtable"){const ctx=sourceContext(it.spec);if(ctx||!it.spec.src){const warn=el("div",{className:"visual-soft-warning cv-chart-warning",role:"status"});renderSoftWarning(warn,it.spec,visualWarnings(it.spec,data(it.spec,ctx),ctx).join(" · "),save);d.append(warn)}}d.append(b);
     d._go=["rawtable","card","table"].includes(it.spec.type)?async()=>{try{d._ch=await cvDraw(it,b,sourceContext(it.spec))}catch(e){b.textContent="วาดกราฟไม่ได้: "+e.message}}:()=>{d._ch=mkChart(c,it.spec,b)}}
-  geo(d,it);if(it.hide)s.display="none";if(M.has(it.id)&&!P)d.classList.add("msel");d.onpointerdown=e=>down(e,it,d);d.ondblclick=()=>{if(P)return;if(it.t==="text")edit(d,it);else if(it.t==="chart")openChartPreview(it.spec,it)};
-  d.oncontextmenu=e=>{if(P||d.querySelector("[contenteditable=true]"))return;e.preventDefault();e.stopPropagation();if(!M.has(it.id))pick(it.id);else{S=it.id;mark()}menu(e.clientX,e.clientY,true)};
+  geo(d,it);if(it.hide)s.display="none";if(M.has(it.id)&&!P)d.classList.add("msel");d.onpointerdown=e=>{if(collab&&window.collabLocked?.(it.id))return;down(e,it,d)};d.ondblclick=()=>{if(P||collab&&window.collabLocked?.(it.id))return;if(it.t==="text")edit(d,it);else if(it.t==="chart")openChartPreview(it.spec,it)};
+  d.oncontextmenu=e=>{if(P||collab&&window.collabLocked?.(it.id)||d.querySelector("[contenteditable=true]"))return;e.preventDefault();e.stopPropagation();if(!M.has(it.id))pick(it.id);else{S=it.id;mark()}menu(e.clientX,e.clientY,true)};
   if(it.id===S&&!P){d.classList.add("sel");if(!it.lock&&M.size<=1)handles(d,it)}
   return d}
 function upd(it){const o=stage().querySelector(`[data-id="${it.id}"]`);if(!o)return;o._ch?.destroy();const n=mk(it);o.replaceWith(n);n._go?.();if(it.t==="chart")for(const k of pg().filter(i=>i.t==="kpi"&&i.source?.kind==="canvas"&&i.source.id===it.id)){const d=findNode(k.id);if(d)d.replaceWith(mk(k))}refreshConnectors();syncPages()}
@@ -438,7 +441,7 @@ function fit(){const [W,H]=cv.size,wrap=$("cvwrap"),compact=matchMedia("(max-wid
 function changeCanvasZoom(factor){const wrap=$("cvwrap");zoomFactor=Math.max(1,Math.min(6,factor));const x=(wrap.scrollLeft+wrap.clientWidth/2)/K,y=(wrap.scrollTop+wrap.clientHeight/2)/K;fit();wrap.scrollLeft=Math.max(0,x*K-wrap.clientWidth/2);wrap.scrollTop=Math.max(0,y*K-wrap.clientHeight/2)}
 function render(){const st=stage();st.querySelectorAll(".chart").forEach(c=>c._ch?.destroy());st.replaceChildren(...pg().map(i=>{try{return mk(i)}catch(e){console.warn("Canvas item",i.id,e);const fallback=el("div",{className:"cvi cv-broken-item",textContent:"แสดงวัตถุไม่ได้: "+e.message});fallback.dataset.id=i.id;Object.assign(fallback.style,{left:(i.x||0)+"px",top:(i.y||0)+"px",width:(i.w||200)+"px",height:(i.h||100)+"px"});fallback.onpointerdown=()=>{S=i.id};return fallback}}));if(typeof BICanvasTools!=="undefined")for(const it of BICanvasTools.masterItems(cv.master,cv.size).reverse()){const d=mk(it);d.classList.add("cv-master-object");d.removeAttribute("data-id");d.onpointerdown=d.oncontextmenu=d.ondblclick=null;st.prepend(d)}
   st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync();if(P)canvasInk?.mount()}
-const go=i=>{cv.cur=i;S=null;M.clear();save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
+const go=i=>{cv.cur=i;S=null;M.clear();if(!collab)save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
 const add=it=>{if(it.t==="chart"&&it.spec){const used=new Set(cv.pages.flatMap(p=>p.items.filter(i=>i.t==="chart").map(i=>i.spec?.chartId)));if(!it.spec.chartId||used.has(it.spec.chartId))it.spec.chartId=newChartId()}M.clear();const n=pg().length%8*30;Object.assign(it,{id:uid(),x:60+n,y:60+n});pg().push(it);M.add(it.id);S=it.id;save();render()};
 const orderItem=front=>{const items=pg(),it=cur();if(!it)return;const ids=new Set(M.size?[...M]:[it.id]),selected=items.filter(i=>ids.has(i.id)),rest=items.filter(i=>!ids.has(i.id));cv.pages[cv.cur].items=front?[...rest,...selected]:[...selected,...rest];save();render()};
 const del=()=>{const it=cur(),ids=M.size?M:new Set(it?[it.id]:[]);if(pg().some(i=>ids.has(i.id)&&i.lock))return;const keep=pg().filter(i=>!ids.has(i.id));if(keep.length===pg().length)return;detachLinks(pg(),new Set(pg().filter(i=>!keep.includes(i)).map(i=>i.id)),liveBounds);cv.pages[cv.cur].items=keep;M.clear();S=null;save();render()};
@@ -491,6 +494,7 @@ function syncPages(){
   }));q.scrollTop=top;q.scrollLeft=left;
 }
 function sync(){
+  if(collab)window.collabSelection?.([...M]);
   layers();updateArrangeButtons();
   if(!selTable)return;
   const previousTable=selTable.value,choices=tableChoices();selTable.replaceChildren(...choices.map(([value,textContent])=>el("option",{value,textContent})));selTable.value=choices.some(x=>x[0]===previousTable)?previousTable:choices.some(x=>x[0]===tableKey(current,""))?tableKey(current,""):(choices[0]?.[0]||"");selBoard.value=boardMode;selTable.title=selTable.selectedOptions[0]?.textContent||"";
@@ -992,7 +996,7 @@ function ui(){
   const home=panel("หน้าแรก"),ins=panel("แทรก"),des=panel("ออกแบบ"),view=panel("มุมมอง");ins.classList.add("cv-insert-panel");
   selBoard=el("select",{ariaLabel:"เลือกแดชบอร์ด"});selBoard.append(el("option",{value:"shared",textContent:"แดชบอร์ดรวม (หลายไฟล์)"}),el("option",{value:"file",textContent:"Canvas ของไฟล์ปัจจุบัน"}));selBoard.onchange=()=>{boardMode=selBoard.value;window.showCanvas()};
   const batch=el("input",{type:"file",multiple:true,accept:".csv,.xlsx,.xls",hidden:true});batch.onchange=async()=>{const files=[...batch.files];batch.value="";if(!files.length)return;const status=$("cv-import-status");status.textContent="กำลังนำเข้า "+files.length+" ไฟล์…";try{const result=await cvImportFiles(files);cvFiles=await cvFileRecords();sync();status.textContent="เพิ่ม "+result.added.length+" ตาราง"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}catch(e){status.textContent="นำเข้าไม่สำเร็จ"}};
-  const controls=el("div",{id:"cv-ribbon-board",className:"cv-board-bar"});controls.append(ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot})),el("span",{id:"cv-import-status",role:"status"}),batch);
+  const controls=el("div",{id:"cv-ribbon-board",className:"cv-board-bar"});if(collab)controls.append(ribbonButton("share","ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("span",{id:"cv-collab-status",role:"status"}),el("span",{id:"cv-collab-online"}),ribbonButton("page","แก้ไขงานชนกัน",()=>window.resolveCollab?.()));else controls.append(ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload})),el("span",{id:"cv-import-status",role:"status"}),batch);
   undoButton=ribbonButton("undo","เลิกทำ",()=>historyStep(false));undoButton.title="Undo (Ctrl+Z)";
   redoButton=ribbonButton("redo","ทำซ้ำ",()=>historyStep(true));redoButton.title="Redo (Ctrl+Y / Ctrl+Shift+Z)";
   group(home,"ประวัติ",undoButton,redoButton);updateHistoryButtons();
@@ -1079,6 +1083,7 @@ function reportPagesForCopy(visuals,file,size){
   return visuals.map(s=>({items:[{t:"chart",id:uid(),x:margin,y:margin,w:W-2*margin,h:H-2*margin,spec:reportCanvasSpec(s,file)}]}));
 }
 async function importCanvasPages(file){
+  if(collab)return alert("ไม่สามารถนำหน้าจากไฟล์ส่วนตัวเข้าห้องร่วมกัน");
   if(!file)return alert("กรุณาเลือกไฟล์ต้นทาง");
   if(copyBusy)return;
   copyBusy=true;const target=name,targetDoc=cv,targetSeq=boardSeq;
@@ -1095,7 +1100,28 @@ async function importCanvasPages(file){
     const first=cv.pages.length;cv.pages.push(...pages);go(first);
   }catch(e){alert("คัดลอกหน้าไม่สำเร็จ: "+e.message)}finally{copyBusy=false}
 }
+function buildCollabPayload(){
+  const doc=normalizeCanvasDoc(JSON.parse(JSON.stringify(cv)),boardMode==="file"?current:""),names=new Set();
+  for(const page of doc.pages)for(const it of page.items){
+    if(it.t==="chart"){if(!it.spec.src)it.spec.src={file:current,table:"",report:true};if(it.spec.src.file)names.add(it.spec.src.file)}
+    if(it.t==="kpi"&&it.source?.kind==="report")names.add(it.source.file||current);
+    if(it.t==="slicer"&&it.slicer?.source?.file)names.add(it.slicer.source.file);
+  }
+  const files=sourceFiles().filter(f=>names.has(f.name)).map(f=>({name:f.name,rows:f.rows,model:f.model,specs:f.specs,filterScope:f.filterScope,search:f.search,dedupe:f.dedupe,filters:f.filters}));
+  return {doc,files:JSON.parse(JSON.stringify(files))};
+}
+window.openCollabCanvas=(doc,files)=>{
+  collab=true;current="";raw=[];specs=[];cvFiles=files;name="collab";cv=normalizeCanvasDoc(doc);S=null;M.clear();resetHistory();
+  $("welcome").hidden=true;$("app").hidden=false;$("report").hidden=true;$("canvasview").hidden=false;$("tabs").hidden=true;$("rgroups").hidden=true;
+  document.documentElement.classList.add("bi-collab");if(!stage())ui();render();
+};
+window.collabFiles=()=>collab?cvFiles:[];
+window.collabDoc=()=>collab?JSON.parse(JSON.stringify({...cv,cur:0})):null;
+window.collabApply=doc=>{if(!collab)return;const page=cv.cur;cv=normalizeCanvasDoc({...doc,cur:page});S=null;M.clear();resetHistory();render()};
+window.collabBusy=()=>!!(S||document.querySelector("dialog[open],[contenteditable=true]")||P);
+window.collabClear=()=>{if(!collab)return;cv=blank();cvFiles=[];S=null;M.clear();resetHistory();$("app").hidden=true;for(const d of document.querySelectorAll("dialog[open]"))d.close();stage()?.replaceChildren()};
 window.showCanvas=async()=>{
+  if(collab)return;
   const key=boardKey(),seq=++boardSeq;try{await window.flushCanvas()}catch(e){alert("บันทึก Canvas ในเครื่องไม่สำเร็จ กรุณาลองใหม่");return}const files=await cvFileRecords();const record=name!==key?await cdb("readonly",o=>o.get(key)).catch(()=>null):null;if(seq!==boardSeq)return;
   cvFiles=files;if(name!==key){name=key;cv=normalizeCanvasDoc(record?.doc,boardMode==="file"?key:"");S=null;M.clear();resetHistory()}
   if(!stage())ui();render();if(pending){const spec=pending;pending=null;add({t:"chart",w:1140,h:580,spec})}};

@@ -28,7 +28,7 @@ part(dax,'const HB=','function refLines('),
 part(extra,'const CV_FONTS=','/* ตารางทั้งหมด'),
 part(extra,'function cvSourceContext(','async function cvImportFiles('),
 `(()=>{const btn=(t,f)=>el("button",{type:"button",textContent:t,onclick:f}),svgNode=(t,a)=>el(t,a),ribbonIcon=()=>el("svg"),hideChartTooltip=()=>{};
-let cv={size:[1280,720],cur:0,pages:[{items:[{t:'rect',id:'keep'}]}]},name='combined',boardSeq=1,copyBusy=false,selected=null,saveCount=0,renderCount=0,added=null,alerts=[],confirmation=true,stored=null;
+let cv={size:[1280,720],cur:0,pages:[{items:[{t:'rect',id:'keep'}]}]},name='combined',boardSeq=1,copyBusy=false,collab=false,selected=null,saveCount=0,renderCount=0,added=null,alerts=[],confirmation=true,stored=null;
 const blank=()=>({size:[1280,720],bg:'#fff',cur:0,pages:[{items:[]}]}),uid=()=>crypto.randomUUID(),pg=()=>cv.pages[cv.cur].items,cur=()=>selected,save=()=>saveCount++,render=()=>renderCount++,add=it=>{added=it;pg().push(it)},upd=()=>{},sync=()=>{},go=i=>cv.cur=i,alert=m=>alerts.push(m),confirm=()=>confirmation,cdb=async()=>stored;
 const files=[{name:'a.csv',rows:[{province:'South',sales:20},{province:'North',sales:10},{province:'West',sales:30}],model:{m:{}},specs:[{chartId:'a',x:'province',y:'sales',agg:'sum',type:'bar',canvasFilters:{search:'',fields:[]}}]},{name:'b.xlsx',rows:[{item:'Z',cost:99},{item:'A',cost:100}],model:{m:{}},specs:[{chartId:'b',x:'item',y:'cost',agg:'sum',type:'line'}]}];
 const sourceFiles=()=>files,sourceContext=s=>cvSourceContext(s.src,files),sourceName=s=>s.src.file,fileCharts=f=>files.find(x=>x.name===f)?.specs||[],tableKey=(f,t)=>JSON.stringify([f,t||""]),tableChoices=()=>files.map(f=>[tableKey(f.name,''),f.name]),selFile={value:'a.csv'},selChart={value:'a'},selectedTable=()=>({file:'b.xlsx',table:''});
@@ -39,7 +39,7 @@ part(canvas,'const orderItem=','const del='),
 part(canvas,'function reportCanvasSpec(','const CV_RIBBON_ICONS='),
 part(canvas,'function canvasFilterValues(','function ui(){'),
 part(canvas,'function clonePageItems(','function kpiSource('),
-part(canvas,'function copyFileCanvasPages(','window.showCanvas='),
+part(canvas,'function copyFileCanvasPages(','function buildCollabPayload('),
 `return (async()=>{
 const eq=(a,b)=>assert.equal(JSON.stringify(a),JSON.stringify(b)),find=(n,f)=>n.find(f),button=(n,t)=>find(n,x=>x.tagName==='button'&&x.textContent===t);
 const original=JSON.stringify(files),before=JSON.stringify(cv);

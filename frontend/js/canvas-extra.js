@@ -9,6 +9,7 @@ function cvActiveFile(){
   return {name:current,rows:raw,model,specs,filterScope:"visual",search:"",dedupe:$("dedupe").checked,filters:{}};
 }
 async function cvFileRecords(){
+  if(location.pathname==="/collab")return window.collabFiles?.()||[];
   let files=[];try{files=await store("readonly",o=>o.getAll())}catch{}
   files=files.map(normalizeReportRecord);return current?[cvActiveFile(),...files.filter(f=>f.name!==current)]:files;
 }

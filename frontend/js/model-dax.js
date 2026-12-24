@@ -362,7 +362,7 @@ $("tabs").append(...VIEWS.map(([id,t,html,,,short],i)=>{const b=el("button",{tit
 const onRoute=()=>{if($("app").hidden)return;const slug=getRoute();if(VIEWS.some(v=>v[4]===slug))openView(slug,false)};
 addEventListener("popstate",onRoute);
 addEventListener("hashchange",onRoute);
-if(!getRoute()){let hasLast=false;try{hasLast=!!localStorage.getItem("mini-bi-last")}catch{}if(!hasLast)setRoute("welcome","หน้าแรก",false)}
+if(location.pathname!=="/collab"&&!getRoute()){let hasLast=false;try{hasLast=!!localStorage.getItem("mini-bi-last")}catch{}if(!hasLast)setRoute("welcome","หน้าแรก",false)}
 const lib=(src,ok)=>new Promise((res,no)=>{if(ok())return res();document.head.append(el("script",{src,onload:res,onerror:()=>no(Error("โหลดไลบรารีไม่ได้ ต้องต่ออินเทอร์เน็ต"))}))});
 const JSPDF="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",H2C="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
 const themeVar=(k,d)=>getComputedStyle(document.body).getPropertyValue(k).trim()||d;
