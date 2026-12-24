@@ -1,7 +1,7 @@
 /* กราฟจากตารางอื่น + การ์ดตัวเลข/ตาราง + รูปแบบข้อความ สำหรับหน้า Canvas */
 const CV_FONTS=["Sarabun","Kanit","Prompt","Noto Sans Thai","Mitr","Mali","Charm","Arial","Georgia","Courier New"];
 const cvFont=f=>f?`"${f}",sans-serif`:"";
-const CV_AGG=[["sum","ผลรวม"],["avg","ค่าเฉลี่ย"],["count","จำนวนแถว"],["countd","จำนวนค่าไม่ซ้ำ"],["min","ต่ำสุด"],["max","สูงสุด"]];
+const CV_AGG=[["sum","ผลรวม"],["avg","ค่าเฉลี่ย"],["count","จำนวนแถว"],["countd","จำนวนค่าไม่ซ้ำ"],["min","ต่ำสุด"],["max","สูงสุด"],["ratio","อัตราส่วนจากผลรวม (Ratio Measure)"]];
 const CV_TYPES=[["bar","คอลัมน์"],["hbar","แท่งแนวนอน"],["line","เส้น"],["area","พื้นที่"],["pie","วงกลม"],["doughnut","โดนัท"],["radar","เรดาร์"],["polarArea","โพลาร์"],["card","การ์ดตัวเลข"],["table","ตาราง"]];
 
 /* ตารางทั้งหมด: ไฟล์ปัจจุบัน ไฟล์ที่เคยเปิด และตารางที่เพิ่มใน Model */
@@ -49,6 +49,7 @@ async function cvImportFiles(files){
 
 function cvAggregate(rows,s){
   const calcOne=list=>{
+    if(s.agg==="ratio")return ratioResult(list,s);
     if(s.agg==="count")return list.length;
     if(s.agg==="countd")return new Set(list.map(r=>r[s.y]).filter(v=>v!=="")).size;
     const v=list.map(r=>num(r[s.y])).filter(Number.isFinite);
@@ -80,7 +81,7 @@ async function cvDraw(it,host,sourceCtx){
     t.append(row(names,"th"),...src.rows.slice(from,from+size).map(r=>row(names.map(c=>r[c]),"td")));
     w.style.cssText="position:absolute;inset:0;overflow:auto";w.append(t);host.append(w);return null;
   }
-  if((s.type!=="card"&&!names.includes(s.x))||(s.agg!=="count"&&!names.includes(s.y)&&!ctx.model.m?.[s.y])){host.textContent="เลือกคอลัมน์ใหม่ที่แถบด้านบน";return null}
+  if((s.type!=="card"&&!names.includes(s.x))||(s.agg!=="count"&&s.agg!=="ratio"&&!names.includes(s.y)&&!ctx.model.m?.[s.y])){host.textContent="เลือกคอลัมน์ใหม่ที่แถบด้านบน";return null}
   const r=s.type==="card"?{total:calc(src.rows,s,undefined,ctx)}:(()=>{const p=displayData(src.rows,s,ctx);return {points:p.labels.map((k,i)=>[k,p.sets[0]?.data[i]]),more:0}})(),ratio=isRatioMetric(s,ctx.rows,ctx.model),fmt=v=>ratio?ratioFormat(v):valueFormat(v),
     color=s.hex||"#118DFF",font=cvFont(it.ff);
   if(s.type==="card"){
@@ -88,7 +89,7 @@ async function cvDraw(it,host,sourceCtx){
     d.style.cssText=`height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${Math.max(18,Math.min(it.h*.35,it.w*.14))}px;color:${color}`;
     host.append(d);return null;
   }
-  const label=s.agg==="count"?"จำนวนแถว":s.y;
+  const label=s.agg==="ratio"?metricLabel(s,ctx.model):s.agg==="count"?"จำนวนแถว":s.y;
   if(s.type==="table"){
     const t=el("table"),row=(a,tag)=>{const tr=el("tr");a.forEach(v=>tr.append(el(tag,{textContent:v})));return tr};
     t.style.cssText="width:100%;border-collapse:collapse;font-size:13px";
