@@ -524,7 +524,7 @@ function chartTheme(){
 function restyle(){chartTheme();if(raw.length&&!$("app").hidden&&!$("report").hidden)draw()}
 function setTheme(m){
   if(m==="light"||m==="dark")document.documentElement.dataset.theme=m;else delete document.documentElement.dataset.theme;
-  try{m==="auto"?localStorage.removeItem("mini-bi-theme"):localStorage.setItem("mini-bi-theme",m)}catch{}
+  try{localStorage.setItem("mini-bi-theme",m)}catch{}
   [...$("theme").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===themeSet()));restyle();
 }
 $("theme").onclick=e=>{const b=e.target.closest("button");if(b)setTheme(b.dataset.m)};
