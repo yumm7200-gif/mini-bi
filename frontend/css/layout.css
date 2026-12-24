@@ -455,3 +455,47 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 #cvmenu .ci-paper{fill:var(--card)}
 #cvribbon #cvprops label,#cvribbon .cvgrp small{color:var(--ink)}
 #cvribbon #cvprops input:not([type=color]):not([type=range]):not([type=checkbox]),#cvribbon #cvprops select{color:var(--ink);background:var(--card)}
+
+/* Canvas object selection, resize handles and slide drop targets. */
+#canvasview:not(.cvp) #cvstage{touch-action:none;user-select:none}
+#canvasview:not(.cvp) #cvwrap.cv-pan-mode #cvstage{touch-action:pan-x pan-y}
+.cv-marquee{position:absolute;pointer-events:none;z-index:10000;border:1.5px solid #118dff;background:#118dff20;box-sizing:border-box}
+#cvpages .cv-page.cv-drop-target{border:2px solid var(--accent);background:#118dff20;outline:2px solid var(--accent);outline-offset:-2px}
+#cvpages .cv-page.cv-drop-target .cv-page-preview{border-color:var(--accent)}
+.cvi.text .tx{overflow-wrap:anywhere;word-break:normal;min-width:0}
+.cvi .h.n,.cvi .h.s,.cvi .h.e,.cvi .h.w{transform:none}
+.cvi .h.n,.cvi .h.s{left:calc(50% - 6px);cursor:ns-resize}
+.cvi .h.n{top:-7px}.cvi .h.s{bottom:-7px}
+.cvi .h.e,.cvi .h.w{top:calc(50% - 6px);cursor:ew-resize}
+.cvi .h.e{right:-7px}.cvi .h.w{left:-7px}
+.cvi.msel:not(.sel){outline:2px dashed #118dff}
+
+/* A compact but structured toolbar: aligned control boxes and real group boundaries. */
+#cvribbon{--cv-control-height:40px;--cv-control-gap:5px}
+#cvribbon .cv-board-bar{padding:9px 10px;gap:8px;align-items:center}
+#cvribbon .cvpanel:not([hidden]){display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px;padding:8px 8px 6px}
+#cvribbon .cvgrp{flex:0 0 auto;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:8px;padding:5px 6px 4px;justify-content:flex-start;align-items:stretch;gap:4px;background:var(--card);box-shadow:0 1px 2px #00000008}
+#cvribbon .cvgrp:last-child{border-right:1px solid var(--line)}
+#cvribbon .cvgrp small{display:block;line-height:16px;min-height:16px;text-align:center;font-weight:600;color:var(--mute)}
+#cvribbon .cvgrp .cvrow{min-height:var(--cv-control-height);gap:var(--cv-control-gap);align-items:flex-start;justify-content:flex-start;flex-wrap:wrap;max-width:100%}
+#cvribbon .cvgrp .cvrow>*,#cvribbon .cv-board-bar>.cv-icon-select,#cvribbon .cv-board-bar>.cv-icon-button{align-self:flex-start;box-sizing:border-box}
+#cvribbon .cv-icon-button,#cvribbon .cv-icon-summary,#cvribbon .cv-icon-color,#cvribbon .cv-icon-select>select,#cvribbon .cv-kpi-target-status{height:var(--cv-control-height);min-height:var(--cv-control-height);max-height:var(--cv-control-height);box-sizing:border-box;line-height:1.25;border-radius:7px}
+#cvribbon .cv-icon-button,#cvribbon .cv-icon-summary,#cvribbon .cv-icon-color{padding:0 9px;gap:6px}
+#cvribbon .cv-icon-select{height:var(--cv-control-height)}
+#cvribbon .cv-icon-select>select{padding-block:0}
+#cvribbon .cvgrp .cv-kpi-target-status{display:block;padding:0 8px;line-height:calc(var(--cv-control-height) - 2px);max-width:150px;min-width:108px}
+#cvribbon .cv-icon-color{background:var(--card)}
+#cvribbon .cv-icon-button:not(.cv-present-button):not(.dng):not(:disabled):hover,#cvribbon .cv-icon-summary:hover{border-color:var(--accent);background:var(--rail)}
+#cvribbon .cv-icon-button .cv-ribbon-icon,#cvribbon .cv-icon-summary .cv-ribbon-icon{width:19px;height:19px;flex:0 0 19px}
+#cvribbon #cvprops{gap:6px 10px;align-items:center;min-height:40px;background:var(--rail);padding:7px 10px;border-radius:0 0 9px 9px}
+#cvribbon #cvprops label{gap:5px;min-height:34px;align-items:center}
+#cvribbon #cvprops label>select,#cvribbon #cvprops label>input:not([type=checkbox]):not([type=range]):not([type=color]),#cvribbon #cvprops>button{height:34px;min-height:34px;box-sizing:border-box;padding-block:0}
+#cvribbon #cvprops label>input[type=color]{height:30px;width:34px;box-sizing:border-box}
+#cvribbon #cvprops .cv-icon-button{height:34px;min-height:34px}
+@media(min-width:1200px){#cvribbon .cv-insert-panel .cv-icon-select select{max-width:190px;min-width:115px}}
+@media(max-width:1000px){
+  #cvribbon{--cv-control-height:44px}
+  #cvribbon .cvgrp{max-width:100%;padding:5px}
+  #cvribbon .cv-icon-select>select{max-width:100%}
+  #cvribbon #cvprops label>select,#cvribbon #cvprops label>input:not([type=checkbox]):not([type=range]):not([type=color]),#cvribbon #cvprops>button{height:44px;min-height:44px}
+}
