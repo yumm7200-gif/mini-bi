@@ -550,7 +550,9 @@ function chartSummary(rows,s,plot,ctx){
   ];
 }
 function renderChartSummary(summary){
-  $("kpi").replaceChildren(...(summary||[]).map(item=>{
+  // Presentation order only: keep chartSummary indices stable for linked Canvas KPIs.
+  const cards=summary?.length===4?[summary[0],summary[2],summary[3],summary[1]]:(summary||[]);
+  $("kpi").replaceChildren(...cards.map(item=>{
     const card=el("div",{className:"card kpi-card"});
     const label=el("div",{className:"kpi-label",textContent:item.label}),value=item.value;
     const shown=typeof value==="number"?(item.ratio?ratioFormat(value):valueFormat(value)+(item.percent&&Number.isFinite(value)?"%":"")):value==null?"–":String(value);
