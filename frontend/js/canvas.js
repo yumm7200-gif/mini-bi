@@ -9,8 +9,26 @@ const cdb=async(m,f)=>{const d=await db;return new Promise((ok,no)=>{const t=d.t
 const SHARED_BOARD="\u0000mini-bi-combined";
 // Each fresh application load starts in the combined workspace. The file Canvas remains selectable.
 const boardKey=()=>boardMode==="shared"?SHARED_BOARD:current;
-const put=()=>{clearTimeout(T);if(!dirty||!name)return Promise.resolve();const record={name,doc:JSON.parse(JSON.stringify(cv))};dirty=false;return cdb("readwrite",o=>o.put(record)).catch(()=>{})};
-const save=()=>{dirty=true;clearTimeout(T);T=setTimeout(put,400)};
+let canvasWrite=null;
+async function put(){
+  clearTimeout(T);while(canvasWrite)await canvasWrite;
+  if(!dirty||!name)return;
+  const record={name,doc:JSON.parse(JSON.stringify(cv))};dirty=false;
+  const write=cdb("readwrite",o=>o.put(record));canvasWrite=write;
+  try{await write}catch(e){if(name===record.name)dirty=true;throw e}finally{if(canvasWrite===write)canvasWrite=null}
+}
+let undoStack=[],redoStack=[],historyLast="",historyComparable="",undoButton,redoButton;
+const historySnapshot=()=>JSON.stringify(cv);
+const historyKey=()=>JSON.stringify({...cv,cur:0});
+function updateHistoryButtons(){if(undoButton)undoButton.disabled=!undoStack.length;if(redoButton)redoButton.disabled=!redoStack.length}
+function resetHistory(){undoStack=[];redoStack=[];historyLast=historySnapshot();historyComparable=historyKey();updateHistoryButtons()}
+function historyPush(stack,snapshot){stack.push(snapshot);while(stack.length>25||stack.length>1&&stack.reduce((n,s)=>n+s.length,0)>10_000_000)stack.shift()}
+function recordHistory(){const next=historySnapshot(),key=historyKey();if(historyLast&&key!==historyComparable){historyPush(undoStack,historyLast);redoStack=[]}historyLast=next;historyComparable=key;updateHistoryButtons()}
+function historyStep(redo){if(P)return;const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;if(!from.length)return;historyPush(to,historySnapshot());cv=normalizeCanvasDoc(JSON.parse(from.pop()),boardMode==="file"?name:"");S=null;M.clear();historyLast=historySnapshot();historyComparable=historyKey();save(false);updateHistoryButtons();render()}
+const save=(history=true)=>{if(history)recordHistory();dirty=true;clearTimeout(T);T=setTimeout(()=>put().catch(e=>console.warn("Canvas local save failed",e)),400)};
+window.flushCanvas=async()=>{do{await put()}while(name&&(dirty||canvasWrite))};
+window.canvasCloudState=()=>({boardMode,lastFile:current,route:window.getRoute?.()||"welcome"});
+window.restoreCanvasBoardMode=mode=>{if(mode==="shared"||mode==="file")boardMode=mode};
 window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}cvFiles=cvFiles.filter(f=>f.name!==n);return cdb("readwrite",o=>o.delete(n)).catch(()=>{})};
 const sourceFiles=()=>current?[cvActiveFile(),...cvFiles.filter(f=>f.name!==current)]:cvFiles;
 const sourceContext=s=>s?.src?cvSourceContext(s.src,sourceFiles()):null;
@@ -245,6 +263,14 @@ function addKpis(source,metrics){
 
 const autoName=s=>s.type==="rawtable"?"ตารางข้อมูล":`${s.agg==="ratio"?metricLabel(s):s.agg==="count"?"จำนวนแถว":s.y}${s.type==="card"?"":" ตาม "+s.x}`;
 const cvDefaults=(rows,meta={},type="bar")=>({...recommendedVisualPreset(rows,meta,type),title:"",axisManual:false,aggManual:false});
+function canvasChartScales(s,mode,ctx){
+  const scales=chartScales(s,mode,ctx);
+  if(["pie","doughnut"].includes(s.type))return scales;
+  for(const axis of (["radar","polarArea"].includes(s.type)?["r"]:["x","y"])){
+    const prev=scales[axis]||{};scales[axis]={...prev,ticks:{...prev.ticks,color:"#252423",font:{weight:"500"},backdropColor:"transparent"},grid:{...prev.grid,color:"#cbd5e1"},border:{...prev.border,color:"#94a3b8"},title:{...prev.title,color:"#334155"}};
+    if(axis==="r")Object.assign(scales[axis],{pointLabels:{color:"#252423",font:{weight:"500"}},angleLines:{color:"#cbd5e1"}});
+  }return scales;
+}
 function mkChart(c,spec,host){
   let s=spec,ctx=s.src?sourceContext(s):null;
   c.dataset.agg=s.agg;
@@ -260,7 +286,7 @@ function mkChart(c,spec,host){
     return new Chart(c,{type,data:{labels,datasets:sets.map((g,k)=>{const col=g.name===null?color:PAL[k%12];
         return {label:g.name===null?(s.title||autoName(s)):g.name||"(ว่าง)",data:pie&&negative?g.data.map(()=>null):g.data,...(pie?{backgroundColor:labels.map((_,i)=>PAL[i%12]),borderColor:"#fff"}:{backgroundColor:soft?col+"55":col,borderColor:col,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
       options:{maintainAspectRatio:false,color:"#444",borderColor:"#e1dfdd",onClick:(e,hit)=>{if(P&&hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index];if(v!==undefined)setTimeout(()=>{if(P&&c.isConnected&&toggleChartPoint(spec,v,ctx)){save();render()} })}},
-        indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode,ctx),plugins:{legend:{display:pie||sets[0].name!==null},subtitle:{display:!!warning,text:warning},tooltip:percentTooltip(mode,actual,s,ctx)}}});
+        indexAxis:HB.includes(s.type)?"y":"x",scales:canvasChartScales(s,mode,ctx),plugins:{legend:{display:pie||sets[0].name!==null,labels:{color:"#252423",font:{weight:"500"}}},subtitle:{display:!!warning,text:warning,color:"#252423"},tooltip:percentTooltip(mode,actual,s,ctx)}}});
   }catch(e){host.textContent="วาดกราฟไม่ได้: "+e.message;return null}
 }
 /* กราฟบนกระดาษ: พื้นหลัง ไฮไลท์แท่ง และรายละเอียดเมื่อชี้ */
@@ -273,7 +299,7 @@ Chart.register({id:"cvHover",
       const sum=sumFinite(all),diff=v-sum/all.length,pct=ch.canvas.dataset.displayMode&&ch.canvas.dataset.displayMode!=="actual",out=["อันดับ "+(all.filter(x=>x>v).length+1)+" จาก "+all.length,(diff<0?"ต่ำกว่า":"สูงกว่า")+"ค่าเฉลี่ย "+fmt(Math.abs(diff))+(pct?" จุดเปอร์เซ็นต์":"")];
       if((!ch.canvas.dataset.displayMode||ch.canvas.dataset.displayMode==="actual")&&["sum","count"].includes(ch.canvas.dataset.agg)&&sum>0&&all.every(x=>x>=0))out.push("สัดส่วน "+fmt(v*100/sum)+"% ของทั้งหมด");
       return out}},
-  beforeDraw(ch){if(!ch.canvas.closest("#cvstage"))return;const x=ch.ctx;x.save();x.globalCompositeOperation="destination-over";x.fillStyle="#f3f8fa";x.fillRect(0,0,ch.width,ch.height);x.restore()}
+  beforeDraw(ch){if(!ch.canvas.closest("#cvstage,#cv-chart-preview"))return;const x=ch.ctx;x.save();x.globalCompositeOperation="destination-over";x.fillStyle="#f3f8fa";x.fillRect(0,0,ch.width,ch.height);x.restore()}
 });
 const geo=(d,it)=>{if(it.t==="connector"){refreshConnector(d,it);return}const s=d.style;s.left=it.x+"px";s.top=it.y+"px";s.width=it.w+"px";it.t==="text"?s.minHeight=it.h+"px":s.height=it.h+"px";
   const v=d.querySelector("svg");if(v){const y1=it.flip?it.h:0,y2=it.flip?0:it.h;v.setAttribute("width",it.w);v.setAttribute("height",Math.max(it.h,1));
@@ -379,9 +405,8 @@ function syncPages(){
 }
 function sync(){
   layers();
-  if(!selChart)return;
-  const all=sourceFiles(),previousFile=selFile.value,previousTable=selTable.value;selFile.replaceChildren(...all.map(f=>el("option",{value:f.name,textContent:f.name})));selFile.value=all.some(f=>f.name===previousFile)?previousFile:all.some(f=>f.name===current)?current:(all[0]?.name||"");syncReportCharts();
-  selTable.replaceChildren(...tableChoices().map(([value,textContent])=>el("option",{value,textContent})));if([...selTable.options].some(o=>o.value===previousTable))selTable.value=previousTable;selBoard.value=boardMode;
+  if(!selTable)return;
+  const previousTable=selTable.value,choices=tableChoices();selTable.replaceChildren(...choices.map(([value,textContent])=>el("option",{value,textContent})));selTable.value=choices.some(x=>x[0]===previousTable)?previousTable:choices.some(x=>x[0]===tableKey(current,""))?tableKey(current,""):(choices[0]?.[0]||"");selBoard.value=boardMode;
   $("cvsize").value=SZ.findIndex(z=>z[0]===cv.size[0]&&z[1]===cv.size[1]);$("cvbg").value=cv.bg;$("cvclr").hidden=!pg().some(i=>i.t==="chart"&&i.spec&&chartPointFilter(i.spec,sourceContext(i.spec)));
   const target=selectedCanvasKpiSource(pg(),S),ref=kpiSource(target,pg(),chartConfigs);
   if(kpiTargetStatus){kpiTargetStatus.textContent=ref?ref.title+" · "+sourceName(ref.spec):"เลือกกราฟเมื่อเพิ่ม KPI";kpiTargetStatus.title=kpiTargetStatus.textContent}
@@ -460,21 +485,27 @@ const step=n=>{const a=pg(),i=a.indexOf(cur()),j=i+n;if(i<0||j<0||j>=a.length)re
 const closeMenu=()=>$("cvmenu")?.remove();
 function menu(x,y,onItem){
   closeMenu();const m=el("div",{id:"cvmenu"});m.setAttribute("role","menu");
-  const add=(text,fn,off)=>{const b=btn(text,()=>{closeMenu();fn()});b.disabled=!!off;m.append(b)},line=()=>m.append(el("hr"));
+  const add=(text,fn,off,icon)=>{const b=ribbonButton(icon,text,()=>{closeMenu();fn()},icon==="trash"?"dng":"");b.setAttribute("role","menuitem");b.disabled=!!off;m.append(b)},line=()=>m.append(el("hr"));
   if(onItem){const i=pg().indexOf(cur()),last=pg().length-1;
-    add("นำมาไว้หน้าสุด",()=>orderItem(true),i===last);add("เลื่อนขึ้น 1 ชั้น",()=>step(1),i===last);add("เลื่อนลง 1 ชั้น",()=>step(-1),i===0);add("ส่งไปไว้หลังสุด",()=>orderItem(false),i===0);line();
-    add("คัดลอก",copy);add("ทำสำเนาวัตถุ",dup);add("วาง",paste,!clip);line();add("ลบ",del)}
-  else add("วาง",paste,!clip);
-  V().append(m);m.style.left=Math.min(x,innerWidth-m.offsetWidth-8)+"px";m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+"px";
+    add("นำมาไว้หน้าสุด",()=>orderItem(true),i===last,"front");add("เลื่อนขึ้น 1 ชั้น",()=>step(1),i===last,"up");add("เลื่อนลง 1 ชั้น",()=>step(-1),i===0,"down");add("ส่งไปไว้หลังสุด",()=>orderItem(false),i===0,"back");line();
+    add("คัดลอก",copy,false,"copy");add("ทำสำเนาวัตถุ",dup,false,"duplicate");add("วาง",paste,!clip,"paste");line();add("ลบ",del,false,"trash")}
+  else add("วาง",paste,!clip,"paste");
+  V().append(m);m.style.left=Math.max(8,Math.min(x,innerWidth-m.offsetWidth-8))+"px";m.style.top=Math.max(8,Math.min(y,innerHeight-m.offsetHeight-8))+"px";
 }
 addEventListener("pointerdown",e=>{if(!e.target.closest("#cvmenu"))closeMenu();document.querySelectorAll(".cvdd[open]").forEach(d=>{if(!d.contains(e.target))d.open=false})},true);
 addEventListener("scroll",closeMenu,true);
 // Original compact SVG ribbon icons; static markup only, never data-derived.
 function syncReportCharts(){const prior=selChart.value,available=fileCharts(selFile.value);selChart.replaceChildren(...available.map(s=>el("option",{value:s.chartId,textContent:s.title||autoName(s)})));if(available.some(s=>s.chartId===prior))selChart.value=prior;else if(selFile.value===current&&available.some(s=>s.chartId===selectedChartId))selChart.value=selectedChartId;selChart.disabled=!available.length;}
 function reportCanvasSpec(s,file,type=""){const spec=cloneChartConfig(s);spec.chartId=newChartId();delete spec.suggestionKey;delete spec.pos;delete spec.z;delete spec.pointFilter;spec.src={file,table:"",report:true};if(type)spec.type=type;return spec;}
-function previewNewChart(type){const src=selectedTable(),ctx=cvSourceContext(src,sourceFiles());if(!ctx?.cols.length)return alert("เลือกไฟล์หรือตารางที่มีข้อมูลก่อน");openChartPreview({...cvDefaults(ctx.rows,ctx.model,type),chartId:newChartId(),type,src})}
+function previewNewChart(type="bar"){const src=selectedTable(),ctx=cvSourceContext(src,sourceFiles());if(!ctx?.cols.length)return alert("เลือกไฟล์หรือตารางที่มีข้อมูลก่อน");openChartPreview({...cvDefaults(ctx.rows,ctx.model,type),chartId:newChartId(),type,src},null,{allowTemplates:true})}
 function previewReportChart(type){const file=selFile.value,s=fileCharts(file).find(x=>x.chartId===selChart.value);if(!s)return alert("กรุณาเลือกไฟล์และกราฟจาก Report ก่อน");const draft=reportCanvasSpec(s,file,type),ctx=sourceContext(draft);if(ctx&&!draft.axisManual){const m=columnMetadata(draft.x,ctx.rows,ctx.model,draft);if(m.dataType==="numeric"||m.kind==="identifier"){const preset=recommendedVisualPreset(ctx.rows,ctx.model,draft.type);draft.x=preset.x;draft.bucket=preset.bucket;delete draft.pointFilter}}openChartPreview(draft);}
 const CV_RIBBON_ICONS={
+  undo:'<path d="M9 14 3 8l6-6M3 8h10a7 7 0 0 1 0 14h-3"/>',
+  redo:'<path d="m15 14 6-6-6-6m6 6H11a7 7 0 0 0 0 14h3"/>',
+  front:'<rect x="3" y="3" width="13" height="13" rx="1.5"/><rect class="ci-paper" x="8" y="8" width="13" height="13" rx="1.5"/><path class="ci-blue" d="M14.5 18v-7m-3 3 3-3 3 3"/>',
+  up:'<path d="M4 20h16M4 4h16"/><path class="ci-blue" d="M12 17V7m-4 4 4-4 4 4"/>',
+  down:'<path d="M4 20h16M4 4h16"/><path class="ci-blue" d="M12 7v10m-4-4 4 4 4-4"/>',
+  back:'<rect x="8" y="8" width="13" height="13" rx="1.5"/><rect class="ci-paper" x="3" y="3" width="13" height="13" rx="1.5"/><path class="ci-blue" d="M9.5 6v7m-3-3 3 3 3-3"/>',
   paste:'<rect x="4.5" y="5" width="13" height="15" rx="2"/><path class="ci-blue" d="M8 5V3.5h6V5M8 8h6"/><rect class="ci-paper" x="13" y="12" width="7" height="9" rx="1.4"/>',
   copy:'<path d="M8 17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8l3 3v2"/><rect x="9" y="8" width="12" height="13" rx="2" class="ci-paper"/><path class="ci-blue" d="M13 13h4m-4 4h4"/>',
   duplicate:'<rect x="3" y="3" width="14" height="13" rx="2"/><rect x="8" y="8" width="13" height="13" rx="2" class="ci-paper"/><path class="ci-teal" d="M14.5 11.5v6m-3-3h6"/>',
@@ -536,7 +567,7 @@ function normalizeCanvasDoc(doc,file=""){
   return {...doc,size,bg:doc.bg||"#ffffff",pages,cur:Math.max(0,Math.min(Number.isInteger(doc.cur)?doc.cur:0,pages.length-1))};
 }
 // Draft editor: no page or Report mutation until the user explicitly commits.
-function openChartPreview(spec,existing=null){
+function openChartPreview(spec,existing=null,options={}){
   if(!spec)return alert("ไม่พบการตั้งค่าของกราฟ");
   const previous=document.getElementById("cv-chart-preview");if(previous?.open)return;previous?.remove();
   let draft=cloneChartConfig(spec),activeField="",chart=null,timer=0,disposed=false,revision=0;
@@ -544,7 +575,7 @@ function openChartPreview(spec,existing=null){
   if(!draft.chartId)draft.chartId=newChartId();
   draft.canvasFilters={search:"",fields:[],...(draft.canvasFilters||{})};
   if(!Array.isArray(draft.canvasFilters.fields))draft.canvasFilters.fields=[];
-  const board=name,page=cv.cur,chartId=draft.chartId;let rightTab="data",advancedOpen=false;
+  const board=name,page=cv.cur,chartId=draft.chartId;let rightTab="data",advancedOpen=false,startMode=options.mode||"blank",templateId=options.templateId||"",typeChosen=!!existing;
   const dialog=el("dialog",{id:"cv-chart-preview",className:"cv-chart-preview"});
   dialog.setAttribute("aria-labelledby","cv-preview-heading");dialog.dataset.chartId=chartId;
   const head=el("header",{className:"cv-preview-head"}),heading=el("div");
@@ -604,13 +635,22 @@ function openChartPreview(spec,existing=null){
     for(const [type,label,path] of types){
       const button=el("button",{type:"button",title:label,ariaLabel:label,className:"cv-preview-type"});button.setAttribute("aria-pressed",String(draft.type===type));
       const shape=path?svgNode("svg",{viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}):ribbonIcon(type==="card"?"kpi":"chart");
-      if(path)shape.append(svgNode("path",{d:path}));button.append(shape,el("span",{textContent:label.replace(" (ใช้คู่กับ แยกตาม)","")}));button.onclick=()=>set("type",type,true);typeGrid.append(button)
+      if(path)shape.append(svgNode("path",{d:path}));button.append(shape,el("span",{textContent:label.replace(" (ใช้คู่กับ แยกตาม)","")}));button.onclick=()=>{typeChosen=true;set("type",type,true)};typeGrid.append(button)
     }typeSection.append(typeGrid);
     const cfg=section(visualPane,"ข้อมูล");
     field(cfg,"ไฟล์ / ตาราง",select(tableChoices(),tableKey(draft.src.file,draft.src.table),v=>{
       const [file,table]=JSON.parse(v),src={file,table},c=cvSourceContext(src,sourceFiles());if(!c)return;
-      const type=draft.type;draft={...draft,...cvDefaults(c.rows,c.model,type),type,src,series:"",semanticColumns:[],ratioMeasure:null,dismissedWarning:null,pointFilter:null,canvasFilters:{search:"",fields:[]}};activeField="";buildVisual();buildFilters();schedule();
+      const type=draft.type;draft={...cvDefaults(c.rows,c.model,type),chartId,type,src,series:"",canvasFilters:{search:"",fields:[]}};startMode="blank";templateId="";activeField="";buildVisual();buildFilters();schedule();
     }));
+    if(!existing&&options.allowTemplates){
+      const templates=draft.src.table?[]:fileCharts(draft.src.file).filter(s=>s.type!=="rawtable");
+      const loadTemplate=id=>{const item=templates.find(s=>s.chartId===id);if(!item)return;templateId=id;startMode="report";draft={...reportCanvasSpec(item,draft.src.file,typeChosen?draft.type:""),chartId};draft.canvasFilters={search:"",fields:[],...(draft.canvasFilters||{})};activeField="";buildVisual();buildFilters();schedule()};
+      field(cfg,"โหมดตั้งต้น",select([["blank","กราฟว่าง / ตารางดิบ"],["report","ดึงการตั้งค่าจาก Report"]],startMode,v=>{
+        if(v==="report"){if(templates.length)loadTemplate(templates[0].chartId);else{alert("ไฟล์ / ตารางนี้ยังไม่มีกราฟ Report");buildVisual()}return}
+        startMode="blank";templateId="";draft={...cvDefaults(ctx.rows,ctx.model,draft.type),chartId,type:draft.type,src:{file:draft.src.file,table:draft.src.table||""},canvasFilters:{search:"",fields:[]}};activeField="";buildVisual();buildFilters();schedule();
+      }));
+      if(startMode==="report")field(cfg,"กราฟจาก Report",select(templates.map(s=>[s.chartId,s.title||autoName(s)]),templateId,loadTemplate));
+    }
     if(!ctx)return;
     const names=ctx.cols.map(c=>columnOption(c,ctx.rows,ctx.model)),measures=Object.keys(ctx.model.m||{}).map(c=>[c,c+" [DAX]"]);
     const reset=btn("จัดค่าแนะนำให้",()=>{applyVisualPreset(draft,ctx.rows,ctx.model);buildVisual();buildFilters();schedule()});reset.classList.add("cv-preset-button");cfg.append(reset);
@@ -678,10 +718,13 @@ function ui(){
   const group=(p,cap,...kids)=>{const g=el("div",{className:"cvgrp"}),r=el("div",{className:"cvrow"});r.append(...kids);g.append(r,el("small",{textContent:cap}));p.append(g)};
   const drop=(label,items,cls="",icon="chart")=>{const d=el("details",{className:"cvdd "+cls}),list=el("div",{className:"cvlist"});
     for(const [t,fn] of items)list.append(btn(t,()=>{d.open=false;fn()}));const summary=el("summary",{className:"cv-icon-summary"});summary.append(ribbonIcon(icon),el("span",{textContent:label}),el("span",{className:"cv-drop-chevron",textContent:"▾"}));d.append(summary,list);d.addEventListener("toggle",()=>{if(!d.open)return;list.style.left="0px";list.style.right="auto";const r=list.getBoundingClientRect();if(r.right>innerWidth-8)list.style.left=Math.min(0,innerWidth-8-r.right)+"px"});return d};
-  const home=panel("หน้าแรก"),ins=panel("แทรก"),des=panel("ออกแบบ"),view=panel("มุมมอง");
+  const home=panel("หน้าแรก"),ins=panel("แทรก"),des=panel("ออกแบบ"),view=panel("มุมมอง");ins.classList.add("cv-insert-panel");
   selBoard=el("select",{ariaLabel:"เลือกแดชบอร์ด"});selBoard.append(el("option",{value:"shared",textContent:"แดชบอร์ดรวม (หลายไฟล์)"}),el("option",{value:"file",textContent:"Canvas ของไฟล์ปัจจุบัน"}));selBoard.onchange=()=>{boardMode=selBoard.value;window.showCanvas()};
   const batch=el("input",{type:"file",multiple:true,accept:".csv,.xlsx,.xls",hidden:true});batch.onchange=async()=>{const files=[...batch.files];batch.value="";if(!files.length)return;const status=$("cv-import-status");status.textContent="กำลังนำเข้า "+files.length+" ไฟล์…";try{const result=await cvImportFiles(files);cvFiles=await cvFileRecords();sync();status.textContent="เพิ่ม "+result.added.length+" ตาราง"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}catch(e){status.textContent="นำเข้าไม่สำเร็จ"}};
   const controls=el("div",{className:"cv-board-bar"});controls.append(ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),el("span",{id:"cv-import-status",role:"status"}),batch);
+  undoButton=ribbonButton("undo","เลิกทำ",()=>historyStep(false));undoButton.title="Undo (Ctrl+Z)";
+  redoButton=ribbonButton("redo","ทำซ้ำ",()=>historyStep(true));redoButton.title="Redo (Ctrl+Y / Ctrl+Shift+Z)";
+  group(home,"ประวัติ",undoButton,redoButton);updateHistoryButtons();
   group(home,"คลิปบอร์ด",ribbonButton("paste","วาง",paste),ribbonButton("copy","คัดลอก",copy),ribbonButton("duplicate","ทำสำเนาวัตถุ",dup),ribbonButton("trash","ลบ",del,"dng"));
   group(home,"หน้า",ribbonButton("page","หน้าใหม่",()=>{cv.pages.push({items:[]});go(cv.pages.length-1)}),
     ribbonButton("pageCopy","ทำสำเนาหน้า",()=>{cv.pages.splice(cv.cur+1,0,{items:clonePageItems(pg())});go(cv.cur+1)}),
@@ -703,16 +746,11 @@ function ui(){
     ["△ สามเหลี่ยม",()=>poly("triangle")],["◇ ข้าวหลามตัด",()=>poly("diamond")],["⬠ ห้าเหลี่ยม",()=>poly("pentagon")],["⬡ หกเหลี่ยม",()=>poly("hexagon")],["☆ ดาว",()=>poly("star")],["➡ ลูกศรทึบ",()=>poly("block")],
     ["╱ เส้น",()=>line("line")],["→ เส้นลูกศร",()=>line("arrow")],["▬ แถบไฮไลต์",()=>box({w:300,h:32,fill:"#f2c811",stroke:"#f2c811",op:.5})]],"cvgrid","shapes"));
 
-  selFile=el("select",{ariaLabel:"เลือกไฟล์ Report"});selFile.onchange=syncReportCharts;
-  selChart=el("select",{ariaLabel:"เลือกกราฟจาก Report"});
-  const as=el("select",{ariaLabel:"ชนิดกราฟบนแคนวาส"});as.append(el("option",{value:"",textContent:"ชนิดเดิมจาก Report"}),...TYPES.map(([x,n])=>el("option",{value:x,textContent:n})));
-  const wrappedType=ribbonSelect(as,"chart");as.addEventListener("change",()=>wrappedType.firstChild.replaceWith(ribbonIcon(chartRibbonIcon(as.value))));
-  group(ins,"กราฟจาก Report",ribbonSelect(selFile,"page"),ribbonSelect(selChart,"chart"),wrappedType,ribbonButton("chartAdd","ตั้งค่าก่อนวาง",()=>{previewReportChart(as.value)}),ribbonButton("pageCopy","คัดลอกหน้าจากไฟล์",()=>importCanvasPages(selFile.value)));
+  selTable=el("select",{ariaLabel:"เลือกไฟล์หรือตารางสำหรับสร้างกราฟ"});
+  group(ins,"กราฟ",ribbonSelect(selTable,"page"),ribbonButton("chartAdd","สร้างกราฟ",()=>previewNewChart()),ribbonButton("pageCopy","คัดลอกหน้าจากไฟล์",()=>{const src=selectedTable();if(src)importCanvasPages(src.file);else alert("เลือกไฟล์ก่อน")}));
   kpiTargetStatus=el("span",{className:"cv-kpi-target-status",role:"status",textContent:"เลือกกราฟเมื่อเพิ่ม KPI"});
   group(ins,"ตัวชี้วัด KPI",kpiTargetStatus,drop("เพิ่ม KPI",[["ทุกตัวชี้วัด",()=>requestKpis(KPI_KEYS)],...KPI_TYPES.map(([k,t])=>[t,()=>requestKpis([k])])],"","kpiAdd"));
   group(ins,"เส้นเชื่อม",drop("เพิ่มเส้นเชื่อม",LINK_TYPES.map(([k,t])=>[t,()=>addLink(k)]),"","connector"));
-  selTable=el("select",{ariaLabel:"เลือกไฟล์หรือตารางสำหรับสร้างกราฟ"});const newChart=previewNewChart;
-  group(ins,"กราฟใหม่ (เลือกตารางได้)",ribbonSelect(selTable,"page"),drop("สร้างกราฟ",CV_TYPES.map(([x,n])=>[n,()=>newChart(x)]),"cvgrid","chartAdd"));
 
   const sz=el("select",{id:"cvsize",ariaLabel:"ขนาดหน้า"});sz.append(...SZ.map((z,i)=>el("option",{value:i,textContent:z[2]})));
   sz.onchange=()=>{cv.size=[SZ[sz.value][0],SZ[sz.value][1]];save();fit();refreshConnectors();syncPages()};
@@ -746,7 +784,7 @@ addEventListener("keydown",e=>{if(V().hidden||document.getElementById("cv-chart-
   if((e.key==="Delete"||e.key==="Backspace")&&S&&!e.target.closest("input,textarea,select,[contenteditable=true]"))del();
   else if(e.key==="Escape"){closeMenu();if(S)pick(null)}
   else if((e.ctrlKey||e.metaKey)&&!e.target.closest("input,textarea,select,[contenteditable=true]")){
-    const fn={KeyC:copy,KeyV:paste,KeyD:dup}[e.code];if(fn){e.preventDefault();fn()}}});
+    const fn={KeyC:copy,KeyV:paste,KeyD:dup,KeyZ:()=>historyStep(e.shiftKey),KeyY:()=>historyStep(true)}[e.code];if(fn){e.preventDefault();fn()}}});
 const _d=draw;draw=()=>{_d();if(name===boardKey()&&!V().hidden&&stage()&&!stage().querySelector("[contenteditable=true]"))render()};
 function copyFileCanvasPages(pages,file){
   return pages.map(page=>{const items=clonePageItems((page?.items||[]).filter(i=>i!=null));for(const it of items){if(it.t==="chart"&&it.spec&&!it.spec.src)it.spec.src={file,table:"",report:true};if(it.t==="kpi"&&it.source?.kind==="report"&&!it.source.file)it.source.file=file}return {...page,items}});
@@ -773,8 +811,8 @@ async function importCanvasPages(file){
   }catch(e){alert("คัดลอกหน้าไม่สำเร็จ: "+e.message)}finally{copyBusy=false}
 }
 window.showCanvas=async()=>{
-  const key=boardKey(),seq=++boardSeq;await put();const files=await cvFileRecords();const record=name!==key?await cdb("readonly",o=>o.get(key)).catch(()=>null):null;if(seq!==boardSeq)return;
-  cvFiles=files;if(name!==key){name=key;cv=normalizeCanvasDoc(record?.doc,boardMode==="file"?key:"");S=null;M.clear()}
+  const key=boardKey(),seq=++boardSeq;try{await window.flushCanvas()}catch(e){alert("บันทึก Canvas ในเครื่องไม่สำเร็จ กรุณาลองใหม่");return}const files=await cvFileRecords();const record=name!==key?await cdb("readonly",o=>o.get(key)).catch(()=>null):null;if(seq!==boardSeq)return;
+  cvFiles=files;if(name!==key){name=key;cv=normalizeCanvasDoc(record?.doc,boardMode==="file"?key:"");S=null;M.clear();resetHistory()}
   if(!stage())ui();render();if(pending){const spec=pending;pending=null;add({t:"chart",w:1140,h:580,spec})}};
 
 let pending=null;

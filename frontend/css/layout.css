@@ -426,3 +426,32 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 .cv-kpi-file{font-size:10px;color:inherit;opacity:.8;pointer-events:none;overflow:hidden}
 .cv-kpi-method{font-size:10px;color:inherit;opacity:.85;pointer-events:none;overflow:hidden}
 .cv-kpi-value{flex:none;min-height:1.2em}
+
+/* The desktop Insert ribbon uses one compact row; smaller screens can wrap. */
+@media(min-width:1200px){
+  #cvribbon .cv-insert-panel{flex-wrap:nowrap;overflow:visible;gap:0}
+  #cvribbon .cv-insert-panel .cvgrp{min-width:0;padding-inline:6px}
+  #cvribbon .cv-insert-panel .cvrow{flex-wrap:nowrap;gap:4px;min-width:0}
+  #cvribbon .cv-insert-panel .cv-icon-select select{max-width:200px;min-width:110px}
+  #cvribbon .cv-insert-panel .cv-kpi-target-status{max-width:155px;min-width:80px}
+  #cvribbon .cv-insert-panel .cv-icon-button,#cvribbon .cv-insert-panel .cv-icon-summary{padding-inline:7px}
+}
+/* Context actions share the Canvas ribbon's icon language. */
+#cvmenu .cv-icon-button{display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:8px 10px;text-align:left;min-height:34px;border-radius:5px}
+#cvmenu .cv-ribbon-icon{width:19px;height:19px;flex:none;color:var(--mute)}
+#cvmenu .dng:not(:disabled){color:var(--color-danger,#c42b1c)}
+#cvmenu .dng .cv-ribbon-icon{color:inherit}
+#cvmenu button:disabled,#cvribbon button:disabled{opacity:.45;cursor:default}
+#cvmenu button:not(:disabled):hover{background:var(--line)}
+#cvmenu{max-height:calc(100dvh - 16px);overflow:auto}
+#cvribbon .cvpanel:not([hidden]){align-items:stretch;gap:0}
+#cvribbon .cvgrp:last-child{border-right:0}
+#cvribbon .cvgrp .cvrow{align-items:center}
+@media(max-width:1199px){#cvribbon .cvpanel:not([hidden]){row-gap:8px}}
+/* The document is independent of the editor theme. Tables and charts have light paper. */
+#cvstage .cvi.chart,#cv-chart-preview .cv-preview-plot{color:#252423;color-scheme:light}
+#cvstage .cvi.chart table.cvraw{color:#252423;background:#fff}
+#cvstage .cvi.chart table.cvraw td,#cvstage .cvi.chart table.cvraw th{border-color:#d2d0ce}
+#cvmenu .ci-paper{fill:var(--card)}
+#cvribbon #cvprops label,#cvribbon .cvgrp small{color:var(--ink)}
+#cvribbon #cvprops input:not([type=color]):not([type=range]):not([type=checkbox]),#cvribbon #cvprops select{color:var(--ink);background:var(--card)}
