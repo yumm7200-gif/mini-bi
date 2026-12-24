@@ -414,3 +414,15 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 .visual-soft-warning{position:relative;padding-right:34px}
 .soft-warning-close{position:absolute;right:5px;top:4px;min-width:24px;min-height:24px;padding:0 3px!important;line-height:1;font-size:18px;background:transparent!important;border:0!important;color:inherit;cursor:pointer;z-index:1}
 .cv-chart-warning{font-size:10px;padding-block:4px;margin:2px 0;background:#fff6df;color:#604305;flex:none;max-height:38%;overflow:auto}
+
+.cv-kpi-target-status{display:block;max-width:350px;min-width:130px;padding:7px 9px;border:1px solid var(--line);border-radius:5px;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink)}
+.cv-kpi-picker{width:min(560px,92vw);max-width:92vw;padding:20px;border:1px solid var(--line);border-radius:10px;color:var(--ink);background:var(--card)}
+.cv-kpi-picker::backdrop{background:#16213180}
+.cv-kpi-picker h3{font-size:18px;margin:0 0 12px}
+.cv-kpi-picker select{width:100%;min-height:42px}
+.cv-kpi-picker-detail{font-size:13px;overflow-wrap:anywhere;color:var(--mute);min-height:2em}
+.cv-kpi-picker-actions{display:flex;justify-content:flex-end;gap:8px}
+.cv-kpi-source,.cv-kpi-file,.cv-kpi-method,.cv-kpi-detail{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;flex-shrink:1;min-height:0;line-height:1.25}
+.cv-kpi-file{font-size:10px;color:inherit;opacity:.8;pointer-events:none;overflow:hidden}
+.cv-kpi-method{font-size:10px;color:inherit;opacity:.85;pointer-events:none;overflow:hidden}
+.cv-kpi-value{flex:none;min-height:1.2em}
