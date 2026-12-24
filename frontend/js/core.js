@@ -286,8 +286,8 @@ async function listRecent(){
 }
 async function save(){
   const rec={name:current,time:Date.now(),rows:raw,model,specs,kpi,filterScope:"visual",search:"",dedupe:$("dedupe").checked,filters:{}};
-  try{await store("readwrite",o=>o.put(rec));$("saved").textContent="บันทึกแล้ว "+new Date().toLocaleTimeString("th-TH");listRecent()}
-  catch{$("saved").textContent="บันทึกไม่สำเร็จ"}
+  try{await store("readwrite",o=>o.put(rec));$("saved").textContent="บันทึกแล้ว "+new Date().toLocaleTimeString("th-TH");listRecent();return true}
+  catch{$("saved").textContent="บันทึกไม่สำเร็จ";return false}
 }
 const queueSave=()=>{clearTimeout(timer);const name=current;timer=setTimeout(()=>{if(name===current)save()},400)};
 async function load(rows,name,percentColumns){
@@ -825,6 +825,7 @@ $("forget").onclick=async()=>{
 listRecent();
 addEventListener("DOMContentLoaded",async()=>{
   try{
+    if(window.mbCloudReady)await window.mbCloudReady;
     const slug=window.getRoute?window.getRoute():"";
     if(slug==="welcome")return;
     const last=localStorage.getItem("mini-bi-last");

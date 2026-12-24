@@ -3,46 +3,104 @@
 const API="https://mini-bi.onrender.com",LS=localStorage,token=()=>LS.getItem("mbToken");
 const raw=window.fetch.bind(window);
 window.fetch=(u,o={})=>String(u).startsWith(API)&&token()?raw(u,{...o,headers:{...o.headers,Authorization:"Bearer "+token()}}):raw(u,o);
-const call=async(path,method="GET",body)=>{const r=await fetch(API+path,{method,headers:{"Content-Type":"application/json"},body:body&&JSON.stringify(body)});
-  const j=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&token()&&!path.startsWith("/api/auth")){LS.removeItem("mbToken");gate()}throw Object.assign(Error(j.message||"HTTP "+r.status),{status:r.status})}return j};
+const call=async(path,method="GET",body)=>{const sent=token(),r=await raw(API+path,{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+sent},cache:"no-store",body:body&&JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&sent&&sent===token()&&!path.startsWith("/api/auth")){LS.removeItem("mbToken");gate()}throw Object.assign(Error(j.message||"HTTP "+r.status),{status:r.status})}return j};
 const idb=async(name,mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction(name,mode),q=fn(t.objectStore(name));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const meta=()=>JSON.parse(LS.getItem("mbSync")||"{}"),setMeta=(n,m)=>LS.setItem("mbSync",JSON.stringify({...meta(),[n]:m}));
 const wipe=async()=>{clearTimeout(timer);current="";await idb("files","readwrite",o=>o.clear());await idb("canvas","readwrite",o=>o.clear());["mini-bi-last","mbSync","mbOwner"].forEach(k=>LS.removeItem(k))};
 const digest=async t=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t))),b=>b.toString(16).padStart(2,"0")).join("");
+const CLOUD_PRESENTATION="__mini_bi_presentation_v1__",SHARED_KEY="\u0000mini-bi-combined";
+const endpoint=n=>"/api/projects/"+encodeURIComponent(n);
+const stableJSON=v=>JSON.stringify(v,(_,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+const fileHash=(file,canvas)=>digest(stableJSON({canvas,file:{...file,time:0}}));
+const oldHash=(file,canvas)=>digest(JSON.stringify({canvas,file:{...file,time:0}}));
+const docHash=doc=>digest(stableJSON(doc??null));
 const state=el("span",{role:"status"});
-let busy=null;
-async function push(){
+let busy=null,hydrated=false,restoreError="",navigating=false;
+const sessionToken=token(),sessionUser=LS.getItem("mbUser")||"";
+function checkSession(){if(token()!==sessionToken||(LS.getItem("mbUser")||"")!==sessionUser)throw Error("บัญชีเปลี่ยน กรุณาเข้าสู่ระบบใหม่")}
+async function request(...args){checkSession();const r=await call(...args);checkSession();return r}
+async function restore(){
+  const local=await idb("files","readonly",o=>o.getAll()),localFiles=new Map(local.map(f=>[f.name,f]));
+  const hadLocal=local.length>0,remote=(await request("/api/projects")).projects||[];let prefs=null;
+  for(const p of remote){
+    const n=p.name,m=meta()[n]||{};
+    if(n===CLOUD_PRESENTATION){
+      const existing=await idb("canvas","readonly",o=>o.get(SHARED_KEY)),h=await docHash(existing?.doc);
+      if(existing&&m.v===p.version)continue;
+      const r=await request(endpoint(n)),d=r.data;
+      if(d?.kind!=="mini-bi-presentation-v1"||d.doc!=null&&!Array.isArray(d.doc.pages))throw Error("ข้อมูลแดชบอร์ดรวมไม่สมบูรณ์");
+      const rh=await docHash(d.doc);
+      if(existing&&m.h!==h&&rh!==h)continue;
+      checkSession();if(d.doc)await idb("canvas","readwrite",o=>o.put({name:SHARED_KEY,doc:d.doc}));else if(existing)await idb("canvas","readwrite",o=>o.delete(SHARED_KEY));
+      setMeta(n,{v:r.version,h:rh});prefs=d;continue;
+    }
+    const f=localFiles.get(n),c=f?await idb("canvas","readonly",o=>o.get(n)):null,h=f?await fileHash(f,c):null;
+    if(f&&m.v===p.version)continue;
+    const r=await request(endpoint(n)),d=r.data;
+    if(d?.file?.name!==n||!Array.isArray(d.file.rows))continue;
+    const rh=await fileHash(d.file,d.canvas);
+    if(f&&m.h!==h&&m.h!==await oldHash(f,c)&&rh!==h)continue;
+    checkSession();await idb("files","readwrite",o=>o.put(d.file));
+    if(d.canvas?.doc)await idb("canvas","readwrite",o=>o.put({name:n,doc:d.canvas.doc}));else await idb("canvas","readwrite",o=>o.delete(n));
+    setMeta(n,{v:r.version,h:rh});localFiles.set(n,d.file);
+  }
+  if(!hadLocal&&localFiles.size){
+    const target=localFiles.has(prefs?.lastFile)?prefs.lastFile:[...localFiles.keys()][0];LS.setItem("mini-bi-last",target);
+    window.restoreCanvasBoardMode?.(prefs?.boardMode);
+    const route=window.getRoute?.();
+    if(!route||route==="welcome")window.setRoute?.(prefs?.route==="canvas"||prefs?.doc?"canvas":"report",prefs?.doc?"Canvas":"Report",false);
+  }else if(prefs)window.restoreCanvasBoardMode?.(prefs.boardMode);
+  if(new URLSearchParams(location.search).get("board")==="shared")window.restoreCanvasBoardMode?.("shared");
+  hydrated=true;restoreError="";
+}
+async function push(force=false){
+  await window.mbCloudReady;if(!hydrated)throw Error(restoreError||"กู้คืนงานไม่สำเร็จ กรุณารีเฟรช");
+  checkSession();await window.flushCanvas?.();
   let ok=true,problem="";
+  const fail=(n,e)=>{ok=false;problem=n+": "+e.message+(e.status===409?" (มีงานฉบับอื่นในคลาวด์ — เก็บฉบับในเครื่องไว้แล้ว)":"")};
   for(const file of await idb("files","readonly",o=>o.getAll())){
-    const name=file.name;
-    try{const canvas=await idb("canvas","readonly",o=>o.get(name)),data={file,canvas},h=await digest(JSON.stringify({canvas,file:{...file,time:0}})),m=meta()[name]||{};
+    const n=file.name;
+    try{
+      const canvas=await idb("canvas","readonly",o=>o.get(n)),data={file,canvas},h=await fileHash(file,canvas),m=meta()[n]||{};
       if(m.h===h)continue;
-      const r=await call("/api/projects/"+encodeURIComponent(name),"PUT",{data,version:m.v||0});setMeta(name,{v:r.version,h})}
-    catch(e){ok=false;problem=name+": "+e.message+(e.status===409?" (เปิดจาก งานของฉัน)":"")}}
-  state.textContent=ok?"☁ บันทึกแล้ว":"☁ "+problem;return ok}
-const sync=()=>busy||=(token()?push():Promise.resolve(false)).catch(e=>{state.textContent="☁ "+e.message;return false}).finally(()=>busy=null);
-function gate(){location.replace("/login.html")}
-let navigating=false;
-async function mine(){
-  if(navigating)return;
-  navigating=true;
+      if(m.h===await oldHash(file,canvas)){setMeta(n,{v:m.v,h});continue}
+      const r=await request(endpoint(n),"PUT",{data,version:m.v||0});setMeta(n,{v:r.version,h});
+    }catch(e){fail(n,e)}
+  }
   try{
-    if(current){clearTimeout(timer);await save()}
-    // Wait for an earlier in-flight sync, then flush the latest local data.
-    if(busy)await busy;
-    if(!await sync()&&!confirm("บางงานยังบันทึกขึ้นคลาวด์ไม่สำเร็จ ต้องการเปิดงานของฉันต่อหรือไม่?"))return;
-    location.assign("/mysheet");
-  }catch(e){alert(e.message)}
-  finally{navigating=false}
+    const shared=await idb("canvas","readonly",o=>o.get(SHARED_KEY)),m=meta()[CLOUD_PRESENTATION]||{},doc=shared?.doc??null,h=await docHash(doc);
+    if((doc||m.v)&&(m.h!==h||force)){
+      const prefs=window.canvasCloudState?.()||{};
+      const data={kind:"mini-bi-presentation-v1",doc,lastFile:prefs.lastFile||LS.getItem("mini-bi-last")||"",route:prefs.route||"report",boardMode:prefs.boardMode||"shared"};
+      const r=await request(endpoint(CLOUD_PRESENTATION),"PUT",{data,version:m.v||0});setMeta(CLOUD_PRESENTATION,{v:r.version,h});
+    }
+  }catch(e){fail("แดชบอร์ดรวม",e)}
+  state.textContent=ok?"☁ บันทึกแล้ว":"☁ "+problem;return ok;
+}
+const sync=(force=false)=>busy||=(token()?push(force):Promise.resolve(false)).catch(e=>{state.textContent="☁ "+e.message;return false}).finally(()=>busy=null);
+function gate(){location.replace("/login.html")}
+async function flushForNavigation(){
+  if(current){clearTimeout(timer);if(!await save())throw Error("บันทึกไฟล์ในเครื่องไม่สำเร็จ")}
+  await window.flushCanvas?.();if(busy)await busy;
+  if(!await sync(true))throw Error("ยังบันทึกงานขึ้นคลาวด์ไม่ได้ งานยังอยู่ในเครื่อง กรุณาลองใหม่");
+}
+async function mine(){
+  if(navigating)return;navigating=true;document.body.inert=true;
+  try{await flushForNavigation();location.assign("/mysheet")}catch(e){if(confirm(e.message+"\nเปิดงานของฉันเพื่อจัดการฉบับบนคลาวด์หรือไม่? ข้อมูลในเครื่องจะยังไม่ถูกลบ"))location.assign("/mysheet")}
+  finally{navigating=false;document.body.inert=false}
 }
 async function logout(){
-  if(current){clearTimeout(timer);await save()}
-  if(!await sync()&&!confirm("มีงานที่ยังไม่ขึ้นคลาวด์ ถ้าออกจากระบบจะหายจากเครื่องนี้ ยืนยันหรือไม่"))return;
-  await call("/api/auth/logout","POST").catch(()=>{});LS.removeItem("mbToken");await wipe();location.reload()}
+  if(navigating)return;navigating=true;document.body.inert=true;
+  try{await flushForNavigation();await request("/api/auth/logout","POST");LS.removeItem("mbToken");await wipe();location.reload()}
+  finally{navigating=false;document.body.inert=false}
+}
 if(!token())return gate();
 const user=LS.getItem("mbUser")||"",owner=LS.getItem("mbOwner");
 if(owner&&owner!==user){wipe().then(()=>{LS.setItem("mbOwner",user);location.replace("/")});return}
 LS.setItem("mbOwner",user);
+document.body.inert=true;
+window.mbCloudReady=restore().catch(e=>{restoreError=e.message;state.textContent="☁ "+e.message}).finally(()=>{document.body.inert=false});
 /* Account controls: use the same 48px icon rail as the view navigation. */
 const css=el("style",{textContent:`
 body.mb-sidebar-on{--mb-account-height:min(193px,40vh)}
@@ -104,5 +162,6 @@ const paintStatus=()=>{
 };
 new MutationObserver(paintStatus).observe(state,{childList:true,characterData:true,subtree:true});
 bar.append(cloud,projects,profile,signout,state);document.body.append(bar,panel);
-paintStatus();sync();setInterval(sync,5000);
+paintStatus();sync();setInterval(()=>{if(!navigating)sync()},5000);
 })();
+

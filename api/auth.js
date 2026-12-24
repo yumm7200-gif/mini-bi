@@ -54,8 +54,10 @@ module.exports = function auth(app, db) {
   app.put("/api/projects/:name", express.json({ limit: "8mb" }), wrap(async (req, res) => {
     const { data, version = 0 } = req.body || {}, name = req.params.name;
     if (!data || name.length > 200) return res.status(400).json({ message: "ข้อมูลไม่ถูกต้อง" });
-    const count = await db.query("SELECT count(*)::int AS n FROM app.projects WHERE user_id=$1 AND name<>$2", [req.userId, name]);
-    if (count.rows[0].n >= 20) return res.status(400).json({ message: "เก็บได้สูงสุด 20 งาน" });
+    const presentation = "__mini_bi_presentation_v1__";
+    if (name === presentation && (data.kind !== "mini-bi-presentation-v1" || (data.doc != null && !Array.isArray(data.doc.pages)))) return res.status(400).json({ message: "ข้อมูลแดชบอร์ดไม่ถูกต้อง" });
+    const count = await db.query("SELECT count(*)::int AS n FROM app.projects WHERE user_id=$1 AND name<>$2 AND name<>$3", [req.userId, name, presentation]);
+    if (name !== presentation && count.rows[0].n >= 20) return res.status(400).json({ message: "เก็บได้สูงสุด 20 งาน" });
     const expected = Number(version);
     if (!Number.isSafeInteger(expected) || expected < 0) return res.status(400).json({ message: "เวอร์ชันงานไม่ถูกต้อง" });
     // A previously saved version must never recreate a deleted project.
@@ -72,3 +74,4 @@ module.exports = function auth(app, db) {
     await db.query("DELETE FROM app.projects WHERE user_id=$1 AND name=$2", [req.userId, req.params.name]); res.json({ ok: true });
   }));
 };
+

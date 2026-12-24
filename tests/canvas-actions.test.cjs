@@ -66,6 +66,10 @@ await new Promise(r=>setTimeout(r,80));assert.equal(button(d,'วางลงห
 previewNewChart('stackcol100');d=$('cv-chart-preview');
 button(d,'จัดค่าแนะนำให้').onclick();assert.equal(field('ค่า').value,'cost');assert.equal(field('คำนวณ').value,'sum');
 button(d,'วางลงหน้ากระดาษ').onclick();assert.equal(added.spec.type,'stackcol100');assert.equal(added.spec.chartId!==firstChart,true);assert.equal(JSON.stringify(pg()[1].spec),savedFirst);
+previewNewChart('bar');d=$('cv-chart-preview');const templateChartId=d.dataset.chartId;
+field('โหมดตั้งต้น').value='report';field('โหมดตั้งต้น').onchange();
+assert.equal(field('กราฟจาก Report').value,'b');assert.equal(d.dataset.chartId,templateChartId);
+button(d,'วางลงหน้ากระดาษ').onclick();assert.equal(added.spec.type,'line');assert.equal(added.spec.src.file,'b.xlsx');assert.notEqual(added.spec.chartId,'b');assert.equal(added.spec.chartId,templateChartId);
 const length=pg().length;previewNewChart('line');d=$('cv-chart-preview');assert(d.open);assert(find(d,x=>x.className==='cv-preview-source').textContent==='b.xlsx');button(d,'ยกเลิก').onclick();assert.equal(pg().length,length);
 previewNewChart('card');d=$('cv-chart-preview');assert(d.open);button(d,'วางลงหน้ากระดาษ').onclick();assert.equal(added.spec.type,'card');assert.equal(added.spec.src.file,'b.xlsx');
 for(const [type] of [...TYPES,...CV_TYPES]){previewNewChart(type);d=$('cv-chart-preview');assert(d?.open,type);button(d,'วางลงหน้ากระดาษ').onclick();assert.equal(added.spec.type,type);assert.equal(added.spec.src.file,'b.xlsx')}
