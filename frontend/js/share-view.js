@@ -76,15 +76,15 @@ document.addEventListener("fullscreenchange",syncFull);
 document.addEventListener("keydown",e=>{if(!doc)return;if(e.key==="Escape"&&fullFallback){e.preventDefault();exitFull();return}if(e.target.closest("input,select,button"))return;if(["ArrowRight","PageDown"].includes(e.key)){e.preventDefault();setPage(page+1)}else if(["ArrowLeft","PageUp"].includes(e.key)){e.preventDefault();setPage(page-1)}});
 const current=()=>doc?.pages[page]?.items||[];
 const chartItems=()=>current().filter(i=>i.t==="chart"&&Array.isArray(i.chart?.plot?.labels)&&i.chart.plot.labels.length);
-function controls(){const items=chartItems();if(!items.some(i=>i.id===active))active=items[0]?.id||null;const select=$("sv-chart-select"),category=$("sv-category-select"),it=items.find(i=>i.id===active);
-  select.replaceChildren(...items.map(i=>el("option",{value:i.id,textContent:i.chart.title||"กราฟ"})));select.disabled=!items.length;select.value=active||"";
+function controls(){const items=chartItems();if(!items.some(i=>i.id===active))active=items[0]?.id||null;const category=$("sv-category-select"),it=items.find(i=>i.id===active);
+  $("sv-chart-name").textContent=it?it.chart.title||"กราฟ":"ไม่มีกราฟ";
   category.replaceChildren(el("option",{value:"",textContent:"ทุกหมวดหมู่"}),...(it?.chart.plot.labels||[]).map((v,i)=>el("option",{value:String(i),textContent:text(v)||"(ว่าง)"})));
   category.disabled=!it;category.value=it&&filters.has(active)?String(filters.get(active)):"";$("sv-clear").disabled=!it||!filters.has(active);
   const selected=it&&filters.has(active)?it.chart.plot.labels[filters.get(active)]:null;$("sv-filter-state").textContent=selected!==null&&selected!==undefined?"กรองเฉพาะ "+it.chart.title+" · "+(text(selected)||"(ว่าง)")+" (ไม่เปลี่ยนกราฟอื่น)":"ดูอย่างเดียว · เลือกหมวดหมู่หรือคลิกจุดกราฟเพื่อกรองเฉพาะกราฟนั้น";
   stage.querySelectorAll(".sv-chart").forEach(n=>n.classList.toggle("sv-selected",n.dataset.id===active));
 }
 function chooseFilter(chartId,index,toggle=false){active=chartId;if(index==null||toggle&&filters.get(chartId)===index)filters.delete(chartId);else filters.set(chartId,index);render()}
-$("sv-chart-select").onchange=e=>{active=e.target.value;controls()};$("sv-category-select").onchange=e=>chooseFilter(active,e.target.value===""?null:Number(e.target.value));$("sv-clear").onclick=()=>chooseFilter(active,null);
+$("sv-category-select").onchange=e=>chooseFilter(active,e.target.value===""?null:Number(e.target.value));$("sv-clear").onclick=()=>chooseFilter(active,null);
 function fit(){if(!doc)return;const [W,H]=doc.size,space=$("sv-workspace"),k=Math.min(space.clientWidth/Math.max(W,1),space.clientHeight/Math.max(H,1),isFull()?Infinity:1.8);if(!(k>0))return;const box=$("sv-sizer");box.style.width=W*k+"px";box.style.height=H*k+"px";Object.assign(stage.style,{width:W+"px",height:H+"px",transform:"scale("+k+")",background:color(doc.bg,"#ffffff")})}
 new ResizeObserver(fit).observe($("sv-workspace"));
 function filteredPlot(item){
@@ -122,7 +122,7 @@ function renderKpi(d,item){
 }
 function object(it){
   const d=el("div",{className:"sv-object"});d.dataset.id=text(it.id);Object.assign(d.style,{left:number(it.x)+"px",top:number(it.y)+"px",width:number(it.w,0,0,10000)+"px",height:number(it.h,0,0,10000)+"px",opacity:number(it.op,1,0,1),fontFamily:fonts.includes(it.ff)?'"'+it.ff+'",sans-serif':""});
-  if(it.t==="chart"){d.classList.add("sv-chart");d._render=()=>renderChart(d,it);return d}
+  if(it.t==="chart"){d.classList.add("sv-chart");d._render=()=>renderChart(d,it);d.tabIndex=0;d.onclick=()=>{active=it.id;controls()};d.onkeydown=e=>{if(e.key==="Enter")d.onclick()};return d}
   if(it.t==="kpi"){renderKpi(d,it);return d}
   if(it.t==="image"){if(typeof it.image==="string"&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(it.image))d.append(el("img",{src:it.image,alt:"ภาพประกอบ",draggable:false}));return d}
   if(it.t==="text"){const t=el("div",{className:"sv-text",textContent:text(it.text)});Object.assign(t.style,{fontSize:number(it.fs||8,8,8,300)+"px",color:color(it.color),fontWeight:it.bold?"700":"400",fontStyle:it.italic?"italic":"normal",textDecoration:[it.under?"underline":"",it.strike?"line-through":""].filter(Boolean).join(" "),textAlign:["left","center","right","justify"].includes(it.align)?it.align:"left",lineHeight:number(it.lh||1.3,1.3,.8,3),letterSpacing:number(it.ls,0,-5,30)+"px",background:color(it.back,"transparent")});d.style.height="auto";d.style.minHeight=number(it.h,0,0,10000)+"px";d.append(t);return d}
