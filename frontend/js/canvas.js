@@ -893,7 +893,7 @@ function ui(){
   railObserver?.disconnect();railObserver=new ResizeObserver(()=>{v.style.setProperty("--cv-ribbon-height",ribbon.offsetHeight+"px");if(!v.hidden&&stage())fit()});railObserver.observe(ribbon);
 }
 function setCanvasPresentTools(expanded){const tools=$("cvnav-tools"),fold=$("cvnav-fold");if(!tools||!fold)return;tools.hidden=!expanded;fold.setAttribute("aria-expanded",String(expanded));fold.textContent=expanded?"พับเครื่องมือ ▴":"แสดงเครื่องมือ ▾"}
-async function present(b){closeMenu();P=b;V().classList.toggle("cvp",b);S=null;M.clear();setCanvasPresentTools(false);if(!b)canvasInk?.reset();
+async function present(b){closeMenu();P=b;V().classList.toggle("cvp",b);S=null;M.clear();setCanvasPresentTools(false);if(!b)canvasInk?.detach();
   if(b){try{await V().requestFullscreen()}catch{}}else if(document.fullscreenElement===V())document.exitFullscreen().catch(()=>{});
   render();requestAnimationFrame(fit)}
 const _sync=sync;sync=function(){_sync();const n=$("cvpn");if(n)n.textContent=`${cv.cur+1} / ${cv.pages.length}`};

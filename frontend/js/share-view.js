@@ -21,7 +21,7 @@ async function request(suffix="",body){
   if(!r.ok)throw Object.assign(Error(j.message||"เชื่อมต่อไม่สำเร็จ"),{status:r.status,retryAfter:j.retryAfter,remaining:j.attemptsRemaining});return j;
 }
 function dispose(){charts.forEach(c=>c.destroy());charts=[];stage.replaceChildren()}
-function block(title,description,retry=false){if(isFull())exitFull();clearTimeout(expiryTimer);clearInterval(pollTimer);clearInterval(lockTimer);dispose();doc=null;meta=null;filters.clear();password.value="";password.disabled=false;$("sv-unlock").disabled=false;password.type="password";view.hidden=true;gate.hidden=false;form.hidden=true;$("sv-retry").hidden=!retry;$("sv-gate-title").textContent=title;$("sv-gate-description").textContent=description;document.title="Mini BI — ดูงานนำเสนอ"}
+function block(title,description,retry=false){if(isFull())exitFull();viewerInk.reset();clearTimeout(expiryTimer);clearInterval(pollTimer);clearInterval(lockTimer);dispose();doc=null;meta=null;filters.clear();password.value="";password.disabled=false;$("sv-unlock").disabled=false;password.type="password";view.hidden=true;gate.hidden=false;form.hidden=true;$("sv-retry").hidden=!retry;$("sv-gate-title").textContent=title;$("sv-gate-description").textContent=description;document.title="Mini BI — ดูงานนำเสนอ"}
 function unavailable(){block("ลิงก์ไม่สามารถเปิดได้","ลิงก์หมดอายุ ถูกปิด หรือไม่พบลิงก์ กรุณาติดต่อผู้ส่ง")}
 async function init(){
   if(!id)return unavailable();
@@ -65,7 +65,7 @@ function syncFull(){
   $("sv-full-controls").hidden=!full;
   $("sv-full").hidden=full;
   view.querySelector(".sv-full-theme").hidden=!full;
-  $("sv-ink-tools").hidden=!full;if(full){fit();viewerInk.mount()}else viewerInk.reset();
+  $("sv-ink-tools").hidden=!full;if(full){fit();viewerInk.mount()}else viewerInk.detach();
   setFullTools(false);requestAnimationFrame(fit);
 }
 async function exitFull(){fullFallback=false;if(document.fullscreenElement===view){try{await document.exitFullscreen()}catch{}}syncFull()}

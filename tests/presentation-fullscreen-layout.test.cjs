@@ -15,7 +15,7 @@ const attrs={},nodes=new Map(),classes=new Set();
 const n=()=>({style:{},hidden:false,textContent:'',setAttribute(k,v){attrs[k]=v}});
 const $=k=>{if(!nodes.has(k))nodes.set(k,n());return nodes.get(k)};
 const view={classList:{toggle(k,b){b?classes.add(k):classes.delete(k)}},querySelector:()=>$( "theme" )};
-const document={fullscreenElement:null},requestAnimationFrame=f=>{},window={createPresentationInk:()=>({mount(){},reset(){}})},page=0;
+const document={fullscreenElement:null},requestAnimationFrame=f=>{},window={createPresentationInk:()=>({mount(){},reset(){},detach(){}})},page=0;
 const color=(v,f)=>v||f;const doc={size:[1280,720],bg:'#fff'},stage={style:{}};
 $("sv-workspace").clientWidth=1920;$("sv-workspace").clientHeight=1080;
 ${part(viewer,'let fullFallback=false','async function exitFull')}
