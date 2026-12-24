@@ -29,12 +29,21 @@ a.series='';assert(seriesWarning(a));equal(plot(a).sets[0].data,[100,100]);
 a.series='branch';assert.equal(seriesWarning(a),'');toggleChartPoint(a,'A');equal(plot(a).labels,['A']);equal(plot(b).labels,['A','B']);assert(seriesWarning(a,data(a)));assert.equal(b.agg,'sum');
 changeVisualMetric(a,'margin');assert.equal(a.agg,'avg');near(calc(data(a),a),.15);assert.equal(chartSummary(data(a),a,plot(a))[1].ratio,true);assert.equal(ratioFormat(calc(data(a),a)),'15%');
 a.agg='sum';chartViews.set('a',{});chartViews.set('b',{});pick('b');pick('a');assert.equal(a.agg,'sum');assert.equal(b.agg,'sum');near(calc(data(a),a),.3);
-a.agg='avg';a.type='bar';a.series='';assert.equal(chartScales(a,'actual').y.ticks.callback(.15),'15%');assert.equal(percentTooltip('actual',plot(a).actual,a).callbacks.label({raw:.15,dataset:{label:'x'}}),'x: 15%');
+a.agg='avg';a.type='bar';a.series='';assert.equal(chartScales(a,'actual').y.ticks.callback(.15),'15%');assert.equal(percentTooltip('actual',plot(a).actual,a).callbacks.label({raw:.15,dataset:{label:'x'}}),'ค่าเฉลี่ย margin: 15%');
 model.m.m='AVERAGE([margin])';a.y='m';near(calc(data(a),a),.15);
 raw=[{day:'2025-01-01',student:'X',score:0,passRatio:.4},{day:'2025-01-02',student:'Y',score:0,passRatio:.8,extra:'new'}];cols=schemaColumns(raw);model={m:{},percentColumns:['passRatio'],types:{}};filters={};specs=[];selectedChartId=null;
 equal(cols,['day','student','score','passRatio','extra']);assert.equal(recommendedAgg('day'),'countd');assert.equal(recommendedAgg('score'),'sum');assert.equal(recommendedAgg('passRatio'),'avg');assert.equal(recommendedAgg('student'),'count');assert.equal(recommendedAgg('extra'),'count');
 const c={x:'student',y:'score',agg:'sum',type:'stackcol100',series:'student'};equal(plot(c).sets.map(g=>g.data),[[null,null],[null,null]]);assert(plot(c).warning.includes('ศูนย์'));
 const d={x:'student',y:'passRatio',type:'bar',agg:'avg'};near(calc(raw,d),.6);assert.equal(ratioFormat(calc(raw,d)),'60%');near(cvAggregate(raw,{...d,type:'card'}).total,calc(raw,d));
+const multi=[{productID:101,amount:8,region:'East',date:'2025-01-01',conversionRate:.2,price:50,qty:3},{productID:102,amount:9,region:'West',date:'2025-02-01',conversionRate:.3,price:60,qty:4}];
+assert.equal(columnMetadata('productID',multi,{}).dataType,'numeric');assert.equal(columnMetadata('productID',multi,{}).semanticType,'identifier');
+assert.equal(columnBadge('price',multi,{}),'เงิน');assert.equal(recommendedAgg('productID',multi,{}),'count');assert.equal(recommendedAgg('conversionRate',multi,{}),'avg');assert.equal(recommendedAgg('qty',multi,{}),'sum');
+assert.equal(recommendedVisualPreset(multi,{},'bar').x,'region');assert.equal(recommendedVisualPreset(multi,{},'line').x,'date');assert.equal(recommendedVisualPreset([{id:1,amount:9}],{},'bar').x,'');
+const presetChart={chartId:'preset',x:'productID',y:'conversionRate',type:'stackcol100',series:'productID',agg:'sum',canvasFilters:{search:'East',fields:[]},pointFilter:{value:'101'}};
+const otherChart={...presetChart,chartId:'other'};const otherBefore=JSON.stringify(otherChart);
+const warnings=visualWarnings(presetChart,multi,{rows:multi,cols:schemaColumns(multi),model:{}});assert(warnings.some(w=>w.includes('ค่าเฉลี่ย')));assert(warnings.some(w=>w.includes('ซ้ำ')));
+applyVisualPreset(presetChart,multi,{});assert.equal(presetChart.type,'stackcol100');assert.equal(presetChart.chartId,'preset');assert.equal(presetChart.x,'region');assert.equal(presetChart.y,'price');assert.equal(presetChart.canvasFilters.search,'East');assert.equal(presetChart.pointFilter,undefined);assert.equal(JSON.stringify(otherChart),otherBefore);
+const suggested={type:'bar',x:'region',y:'price',agg:'sum'};assert(suggestionPlaced(suggested,[{...suggested,chartId:'one'}]));assert(!suggestionPlaced(suggested,[{...suggested,x:'date'}]));
 const external=[{zone:'N',p:'25%'},{zone:'S',p:'75%'}];assert.equal(recommendedAgg('p',external,{}),'avg');near(cvAggregate(external,{x:'zone',y:'p',type:'card',agg:'avg'}).total,.5);
 globalThis.XLSX={utils:{decode_range:()=>({s:{r:0,c:0},e:{r:2,c:1}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
 const sheet={'!ref':'A1:B3',A1:{v:'Metric'},B1:{v:'Count'},A2:{t:'n',v:.3,z:'0%'},A3:{t:'n',v:.5,z:'0.0%'},B2:{t:'n',v:4,z:'0'},B3:{t:'n',v:6,z:'0'}};
@@ -43,3 +52,4 @@ console.log('PASS: two schemas, ragged fields, percent values and Excel format, 
 ].join('\n'),ctx);
 assert(!/\b(?:canStack100|validChartType)\b/.test(core+dax+read('canvas.js')));
 assert(core.includes('seriesHint.hidden=!seriesMessage'));assert(core.includes('field("แยกตาม","series",[["","ไม่แยก"],...same(cols)])'));
+
