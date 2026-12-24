@@ -42,3 +42,33 @@
 @media(max-width:480px){#cvribbon #cv-ribbon-fold span{display:none}#cvribbon #cv-ribbon-fold{min-width:44px;justify-content:center}}
 #cvribbon .cvlist button.cv-menu-icon{display:flex;align-items:center;gap:7px;min-height:32px;text-align:left}
 #cvribbon .cvlist button.cv-menu-icon .cv-ribbon-icon{width:18px;height:18px;flex:0 0 18px}
+
+/* Advanced visual controls, tool dialogs and non-interactive alignment guides. */
+.bi-advanced-controls{display:grid;gap:8px;margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.bi-advanced-controls:empty{display:none}
+.bi-advanced-controls label,.cv-tool-fields label{display:grid;gap:5px;min-width:0;font-size:13px}
+.bi-advanced-controls select,.bi-advanced-controls input:not([type=checkbox]),.cv-tool-fields input:not([type=checkbox]),.cv-tool-fields select,.cv-tool-fields textarea{min-width:0;width:100%;box-sizing:border-box;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:6px}
+.bi-advanced-controls small,.cv-tool-fields small{color:var(--ink);font-size:12px}
+.bi-advanced-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:12px;color:var(--ink);background:var(--card);font-size:13px}
+#cvstage .bi-advanced-empty,#cv-chart-preview .bi-advanced-empty{color:#252423;background:#f3f8fa}
+.cv-smart-guide{position:absolute;background:#d946ef;pointer-events:none;z-index:10000}
+.cv-smart-guide.x{top:0;bottom:0;width:1px}
+.cv-smart-guide.y{left:0;right:0;height:1px}
+.cv-master-object{pointer-events:none!important;user-select:none!important}
+.cv-tool-dialog{max-height:min(85vh,760px);overflow:auto;width:min(440px,calc(100vw - 24px));background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.cv-tool-fields{display:grid;gap:10px}
+.cv-tool-fields textarea{resize:vertical;min-height:100px}
+.cv-tool-fields .cv-page-preview{max-height:150px;width:100%;border:1px solid var(--line)}
+#cvprops .bi-advanced-controls{display:flex;align-items:center;gap:8px;padding:4px;flex-wrap:wrap}
+#cvprops .bi-advanced-controls label{display:flex;align-items:center}
+#cvprops .bi-advanced-controls select{max-width:160px}
+#cvlayers .lyrow .cv-icon-button{padding:4px;min-width:28px;height:28px}
+#cvlayers .lyrow .cv-ribbon-icon{width:15px;height:15px}
+#cvnav-tools{max-width:calc(100vw - 24px);flex-wrap:wrap}
+@media(min-width:1001px){
+  #cvribbon .cvpanel:not(.cv-insert-panel):not([hidden]){display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;align-items:stretch;gap:0;padding:6px;scrollbar-width:thin;min-width:0}
+  #cvribbon .cvpanel:not(.cv-insert-panel) .cvgrp{flex:0 0 auto;min-width:max-content;max-width:none;padding:3px 8px 2px;gap:3px;border:0;border-right:1px solid var(--line);background:transparent;border-radius:0;box-shadow:none}
+  #cvribbon .cvpanel:not(.cv-insert-panel) .cvgrp:last-child{border-right:0}
+  #cvribbon .cvpanel:not(.cv-insert-panel) .cvrow{display:flex;flex-wrap:nowrap;align-items:center;gap:5px;height:36px;min-height:36px}
+  #cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>button,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>details,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>details>summary,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-color,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-select,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-select>select{height:36px;min-height:36px;max-height:36px;box-sizing:border-box;margin:0;align-items:center}
+}

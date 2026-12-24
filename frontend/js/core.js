@@ -481,6 +481,12 @@ function visualWarnings(s,rows=raw,ctx){
   if(axis.kind==="identifier")messages.push("แกนเป็นรหัส อาจมีหมวดหมู่มาก แนะนำข้อความหรือวันที่");
   else if(axis.dataType==="numeric"&&["line","area","radar"].includes(s.type))messages.push("แกนตัวเลขต่อเนื่องอาจอ่านยาก ลองเลือกวันที่หรือหมวดหมู่");
   if(s.series&&s.series===s.x&&!SPLIT.includes(s.type))messages.push("แยกตามซ้ำกับแกน แต่ยังคงการตั้งค่าไว้");
+  if(s.type==="combo"&&!s.comboField)messages.push("เลือกคอลัมน์ค่าเส้น");
+  if(s.type==="combo"&&s.comboField&&!(ctx?.cols||cols).includes(s.comboField)&&!meta?.m?.[s.comboField])messages.push("ไม่พบคอลัมน์ค่าเส้นในตารางนี้");
+  if(s.type==="combo"&&s.comboField&&!meta?.m?.[s.comboField]&&s.comboAgg==="sum"&&columnMetadata(s.comboField,sourceRows,meta,s).semanticType==="non_additive")messages.push("ค่าเส้นไม่เหมาะกับผลรวม แนะนำค่าเฉลี่ย");
+  if(s.type==="combo"&&s.comboRight===false&&(displayMode(s)!=="actual"||isRatioMetric(s,sourceRows,meta)!==isRatioMetric({...s,y:s.comboField,agg:s.comboAgg||"sum"},sourceRows,meta)))messages.push("ค่าเส้นและคอลัมน์อาจมีหน่วยต่างกัน แนะนำแกน Y ด้านขวา");
+  if(s.type==="scatter"&&axis.dataType!=="numeric")messages.push("Scatter ควรใช้แกน X เป็นตัวเลข");
+  if(s.type==="gauge"&&!(Number(s.gaugeTarget)>0))messages.push("กำหนดค่าเป้าหมายมากกว่าศูนย์");
   const series=seriesWarning(s,rows,ctx);if(series)messages.push(series);
   return messages;
 }
@@ -510,6 +516,33 @@ function displayData(d,s,ctx){
     }
   }
   return {labels,sets,actual,mode,warning};
+}
+// Additional measures are computed on precisely the same filtered rows.
+function advancedPlot(rows,s,ctx,plot=displayData(rows,s,ctx)){
+  if(s.type==="gauge")return {...plot,gaugeValue:calc(rows,s,undefined,ctx),gaugeTarget:Number(s.gaugeTarget)||0};
+  if(s.type!=="combo")return plot;
+  const names=ctx?.cols||cols,meta=ctx?.model||model;
+  if(!s.comboField||(!names.includes(s.comboField)&&!meta.m?.[s.comboField]))return plot;
+  const secondary={...s,type:"line",y:s.comboField,agg:s.comboAgg||"sum",series:"",sort:"none",displayMode:"actual",ratioMeasure:null};
+  const second=displayData(rows,secondary,ctx),mapping=new Map(second.labels.map((v,i)=>[v,second.sets[0]?.data[i]]));
+  return {...plot,combo:{label:metricLabel(secondary,meta),values:plot.labels.map(v=>mapping.get(v)??null),ratio:isRatioMetric(secondary,ctx?.rows||raw,meta),right:s.comboRight!==false}};
+}
+function advancedVisualControls(s,rows,meta,change){
+  const box=el("div",{className:"bi-advanced-controls"});
+  const add=(label,node)=>{const wrap=el("label",{textContent:label});wrap.append(node);box.append(wrap);return node};
+  const select=(label,values,value,key)=>{const q=el("select");q.append(...values.map(([v,t])=>el("option",{value:v,textContent:t})));q.value=value;q.onchange=()=>change(key,q.value);add(label,q)};
+  if(s.type==="combo"){
+    select("ค่าเส้น",[["","เลือกค่าเส้น"],...schemaColumns(rows).map(c=>columnOption(c,rows,meta,s)),...Object.keys(meta.m||{}).map(c=>[c,c+" [DAX]"])],s.comboField||"","comboField");
+    select("คำนวณค่าเส้น",[["sum","ผลรวม"],["avg","ค่าเฉลี่ย"],["count","จำนวนแถว"],["countd","นับไม่ซ้ำ"],["min","ต่ำสุด"],["max","สูงสุด"]],s.comboAgg||"sum","comboAgg");
+    const right=el("input",{type:"checkbox",checked:s.comboRight!==false});right.onchange=()=>change("comboRight",right.checked);add("ใช้แกน Y ด้านขวา",right);
+    box.append(el("small",{textContent:"คอลัมน์และเส้นคำนวณจากชุดข้อมูลหลังกรองเดียวกัน · เส้นแสดงค่าจริง"}));
+  }else if(s.type==="gauge"){
+    const q=el("input",{type:"number",min:0,step:"any",value:s.gaugeTarget??"",placeholder:"ระบุเป้าหมาย"});q.onchange=()=>change("gaugeTarget",q.value===""?"":Number(q.value));add("ค่าเป้าหมาย",q);
+    box.append(el("small",{textContent:"ค่ารวมตามวิธีคำนวณของกราฟ เทียบกับเป้าหมาย (ค่าจริง)"}));
+  }else if(s.type==="scatter")box.append(el("small",{textContent:"แกน X เป็นตัวเลข; ค่า Y รวมตามแกน X และวิธีคำนวณที่เลือก"}));
+  else if(s.type==="waterfall")box.append(el("small",{textContent:"ยอดสะสมตามลำดับแกนที่ตั้งไว้ รองรับการเพิ่มและลด"}));
+  else if(["funnel","treemap"].includes(s.type))box.append(el("small",{textContent:"ใช้ค่าที่ไม่ติดลบ และต้องมีอย่างน้อยหนึ่งค่ามากกว่าศูนย์"}));
+  return box;
 }
 const valueFormat=v=>Number.isFinite(v)?v.toLocaleString("th-TH",{maximumFractionDigits:2}):"–";
 const ratioFormat=v=>Number.isFinite(v)?valueFormat(v*100)+"%":"–";
@@ -695,7 +728,7 @@ function syncChartFilterButton(){
 function draw(){
   reconcileChartConfigs();
   
-  ro.disconnect();charts.forEach(c=>c.destroy());charts=[];chartViews.clear();$("grid").replaceChildren();
+  ro.disconnect();charts.forEach(c=>c?.destroy());charts=[];chartViews.clear();$("grid").replaceChildren();
   specs.forEach((s,i)=>{
     const card=el("div",{className:"card",tabIndex:0}),head=el("div",{className:"head"}),set=el("div",{className:"set"}),box=el("div",{className:"box"}),cv=el("canvas"),name=el("input",{className:"title",ariaLabel:"ชื่อกราฟ",value:s.title||""}),warn=el("div",{role:"status",className:"visual-soft-warning"}),grip=el("span",{className:"grip",textContent:"⠿",title:"ลากเพื่อย้าย"});
     card.dataset.chartId=s.chartId;
@@ -716,6 +749,7 @@ function draw(){
       const auto=metricLabel(s,model)+" ตาม "+s.x;
       name.placeholder=auto;card.setAttribute("role","group");card.setAttribute("aria-label",s.title||auto);
       if(chart)chart.destroy();
+      if(!cv.isConnected)box.replaceChildren(cv);delete cv.dataset.advanced;
       if(remember)queueSave();
       const {labels,sets,actual,mode,warning}=displayData(d,s),hasNegative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0)),pie=["pie","doughnut","polarArea"].includes(s.type),color={green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"];
       const plottedSets=pie&&hasNegative?sets.map(g=>({...g,data:g.data.map(()=>null)})):sets;
@@ -735,6 +769,11 @@ function draw(){
       if(s.agg!=="ratio"&&model.m[s.y]){try{measure(s.y,flt(s),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
       if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
       renderSoftWarning(warn,s,warn.textContent.trim(),queueSave);
+      if(typeof BIAdvanced!=="undefined"&&BIAdvanced.has(s.type)){
+        const plot=advancedPlot(d,s,undefined,{labels,sets:plottedSets,actual,mode,warning});
+        chart=charts[i]=BIAdvanced.draw(cv,s,plot,{metric:metricLabel(s,model),axis:s.x,ratio:isRatioMetric(s),accent:color,ink:Chart.defaults.color,grid:Chart.defaults.borderColor,onPoint:index=>{const v=labels[index];if(v!==undefined&&isCurrentChart(card,s)){pick(s.chartId);if(toggleChartPoint(s,v)){paint();syncChartFilterButton()}}}});
+        return;
+      }
       chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:plottedSets.map((g,k)=>{const c=g.name===null?color:palette[k];
           return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
         options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index],axis=s.x,period=s.bucket,project=current;if(v!==undefined)setTimeout(()=>{if(current===project&&isCurrentChart(card,s)&&s.x===axis&&s.bucket===period){pick(s.chartId);if(toggleChartPoint(s,v)){paint();syncChartFilterButton()}}})}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),

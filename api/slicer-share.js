@@ -145,7 +145,7 @@ function validPrivate(snapshot){
     return records.every(r=>{
       if(!r||!ids.has(r.id)||seen.has(r.id)||!items.some(t=>t.id===r.id&&["chart","kpi"].includes(t.t))||!Array.isArray(r.slicerIds)||!r.slicerIds.length||!r.slicerIds.every(id=>slicers.has(id))||!Array.isArray(r.rows)||!r.spec||!aggregations.has(r.spec.agg)||!["chart","kpi"].includes(r.kind))return false;
       seen.add(r.id);total+=r.rows.length;if(total>200000)return false;
-      return r.rows.every(a=>Array.isArray(a)&&a.length===6&&Array.isArray(a[0])&&a[0].length===r.slicerIds.length&&a[0].every(scalar)&&a.slice(1,5).every(scalar)&&(a[5]===null||Array.isArray(a[5])&&a[5].every(v=>typeof v==="string")));
+      return r.rows.every(a=>Array.isArray(a)&&(a.length===6||r.spec.type==="combo"&&a.length===7&&scalar(a[6]))&&Array.isArray(a[0])&&a[0].length===r.slicerIds.length&&a[0].every(scalar)&&a.slice(1,5).every(scalar)&&(a[5]===null||Array.isArray(a[5])&&a[5].every(v=>typeof v==="string")));
     });
   });
 }
@@ -172,7 +172,7 @@ function filterPage(snapshot,page,selected){
   for(const r of record){
     const item=items.find(i=>i.id===r.id),f=r.slicerIds.map(id=>tests.get(id)),chosen=r.rows.filter(row=>f.every((test,i)=>test(row[0][i])));
     const s={...r.spec,x:"x",y:"v",series:r.spec.split?"series":"",ratioMeasure:{numerator:"v",denominator:"den"}};
-    const ctx={cols:["x","v","series","den"],model:{m:{}}},rows=chosen.map(row=>({x:row[1],series:row[2],v:row[3],den:row[4]}));
+    const ctx={cols:["x","v","series","den","second"],model:{m:{}}},rows=chosen.map(row=>({x:row[1],series:row[2],v:row[3],den:row[4],second:row[6]??null}));
     const fmt=v=>s.ratio?ratioFormat(v):valueFormat(v);
     if(s.type==="rawtable"){const size=s.rows,from=Math.min(s.page,Math.max(0,Math.ceil(chosen.length/size)-1))*size;updates.push({id:r.id,chart:{...item.chart,table:chosen.slice(from,from+size).map(a=>a[5])}});continue}
     let plot=s.type==="card"?{labels:[s.metric],sets:[{name:null,data:[calc(rows,s,undefined,ctx)]}],actual:[],mode:"actual",warning:""}:displayData(rows,s,ctx);
@@ -183,7 +183,13 @@ function filterPage(snapshot,page,selected){
     const chart={...item.chart};delete chart.summaries;
     if(s.type==="card")chart.value=fmt(calc(rows,s,undefined,ctx));
     else if(s.type==="table")chart.table=plot.labels.map((label,i)=>[label,fmt(plot.sets[0]?.data[i])]);
-    else{chart.plot=plot;chart.refs=refLines(s,plot.sets,plot.labels);
+    else{
+      if(s.type==="combo"&&s.combo&&["sum","avg","min","max","count","countd"].includes(s.comboAgg)){
+        const secondary=displayData(rows,{...s,type:"line",y:"second",agg:s.comboAgg,series:"",sort:"none",displayMode:"actual",ratioMeasure:null},ctx),mapping=new Map(secondary.labels.map((v,i)=>[v,secondary.sets[0]?.data[i]]));
+        plot.combo={label:s.comboLabel,values:plot.labels.map(v=>mapping.get(v)??null),ratio:!!s.comboRatio,right:s.comboRight!==false};
+      }
+      if(s.type==="gauge"){plot.gaugeValue=calc(rows,s,undefined,ctx);plot.gaugeTarget=s.gaugeTarget}
+      chart.plot=plot;chart.refs=refLines(s,plot.sets,plot.labels);
       if(r.linked&&plot.labels.length<=250&&plot.labels.length>1){const parts=new Map();for(const row of rows){if(!parts.has(row.x))parts.set(row.x,[]);parts.get(row.x).push(row)}chart.summaries=plot.labels.map(label=>{const part=parts.get(label)||[];return chartSummary(part,s,summaryPlot(displayData(part,s,ctx)),ctx)})}
     }
     updates.push({id:r.id,chart});
