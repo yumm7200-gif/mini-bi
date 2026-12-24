@@ -4,7 +4,7 @@ const SZ=[[1280,720,"16:9 (1280×720)"],[1024,768,"4:3 (1024×768)"],[800,800,"1
  PAL=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
 const M=new Set();let LY=false;
 let cv=blank(),name="",S=null,K=1,P=false,T,dirty=false,selChart,kpiTargetStatus,selFile,selTable,selBoard,fi,railObserver,cvFiles=[],boardMode="shared",boardSeq=0,zoomFactor=1,panMode=false,copyBusy=false;
-let canvasInk=null;
+let canvasInk=null,ribbonCollapsed=false;
 const V=()=>$("canvasview"),stage=()=>$("cvstage"),pg=()=>cv.pages[cv.cur].items,cur=()=>pg().find(i=>i.id===S);
 const cdb=async(m,f)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction("canvas",m),q=f(t.objectStore("canvas"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const SHARED_BOARD="\u0000mini-bi-combined";
@@ -476,7 +476,7 @@ function syncPages(){
 function sync(){
   layers();updateArrangeButtons();
   if(!selTable)return;
-  const previousTable=selTable.value,choices=tableChoices();selTable.replaceChildren(...choices.map(([value,textContent])=>el("option",{value,textContent})));selTable.value=choices.some(x=>x[0]===previousTable)?previousTable:choices.some(x=>x[0]===tableKey(current,""))?tableKey(current,""):(choices[0]?.[0]||"");selBoard.value=boardMode;
+  const previousTable=selTable.value,choices=tableChoices();selTable.replaceChildren(...choices.map(([value,textContent])=>el("option",{value,textContent})));selTable.value=choices.some(x=>x[0]===previousTable)?previousTable:choices.some(x=>x[0]===tableKey(current,""))?tableKey(current,""):(choices[0]?.[0]||"");selBoard.value=boardMode;selTable.title=selTable.selectedOptions[0]?.textContent||"";
   $("cvsize").value=SZ.findIndex(z=>z[0]===cv.size[0]&&z[1]===cv.size[1]);$("cvbg").value=cv.bg;$("cvclr").hidden=!pg().some(i=>i.t==="chart"&&i.spec&&chartPointFilter(i.spec,sourceContext(i.spec)));
   const target=selectedCanvasKpiSource(pg(),S),ref=kpiSource(target,pg(),chartConfigs);
   if(kpiTargetStatus){kpiTargetStatus.textContent=ref?ref.title+" · "+sourceName(ref.spec):"เลือกกราฟเมื่อเพิ่ม KPI";kpiTargetStatus.title=kpiTargetStatus.textContent}
@@ -574,13 +574,27 @@ function menu(x,y,onItem){
   V().append(m);m.style.left=Math.max(8,Math.min(x,innerWidth-m.offsetWidth-8))+"px";m.style.top=Math.max(8,Math.min(y,innerHeight-m.offsetHeight-8))+"px";
 }
 addEventListener("pointerdown",e=>{if(!e.target.closest("#cvmenu"))closeMenu();document.querySelectorAll(".cvdd[open]").forEach(d=>{if(!d.contains(e.target))d.open=false})},true);
-addEventListener("scroll",closeMenu,true);
+addEventListener("scroll",e=>{closeMenu();if(!e.target.closest?.(".cvlist"))document.querySelectorAll("#cvribbon .cvdd[open]").forEach(d=>{d.open=false;d.querySelector(".cvlist")?.hidePopover?.()})},true);
 // Original compact SVG ribbon icons; static markup only, never data-derived.
 function syncReportCharts(){const prior=selChart.value,available=fileCharts(selFile.value);selChart.replaceChildren(...available.map(s=>el("option",{value:s.chartId,textContent:s.title||autoName(s)})));if(available.some(s=>s.chartId===prior))selChart.value=prior;else if(selFile.value===current&&available.some(s=>s.chartId===selectedChartId))selChart.value=selectedChartId;selChart.disabled=!available.length;}
 function reportCanvasSpec(s,file,type=""){const spec=cloneChartConfig(s);spec.chartId=newChartId();delete spec.suggestionKey;delete spec.pos;delete spec.z;delete spec.pointFilter;spec.src={file,table:"",report:true};if(type)spec.type=type;return spec;}
 function previewNewChart(type="bar"){const src=selectedTable(),ctx=cvSourceContext(src,sourceFiles());if(!ctx?.cols.length)return alert("เลือกไฟล์หรือตารางที่มีข้อมูลก่อน");openChartPreview({...cvDefaults(ctx.rows,ctx.model,type),chartId:newChartId(),type,src},null,{allowTemplates:true})}
 function previewReportChart(type){const file=selFile.value,s=fileCharts(file).find(x=>x.chartId===selChart.value);if(!s)return alert("กรุณาเลือกไฟล์และกราฟจาก Report ก่อน");const draft=reportCanvasSpec(s,file,type),ctx=sourceContext(draft);if(ctx&&!draft.axisManual){const m=columnMetadata(draft.x,ctx.rows,ctx.model,draft);if(m.dataType==="numeric"||m.kind==="identifier"){const preset=recommendedVisualPreset(ctx.rows,ctx.model,draft.type);draft.x=preset.x;draft.bucket=preset.bucket;delete draft.pointFilter}}openChartPreview(draft);}
 const CV_RIBBON_ICONS={
+  chevronDown:'<path d="m6 9 6 6 6-6"/>',
+  chevronUp:'<path d="m6 15 6-6 6 6"/>',
+  shapeRect:'<rect x="4" y="5" width="16" height="14"/>',
+  shapeRound:'<rect x="4" y="5" width="16" height="14" rx="4"/>',
+  shapeCircle:'<circle cx="12" cy="12" r="8"/>',
+  shapeTriangle:'<path d="M12 4 21 20H3Z"/>',
+  shapeDiamond:'<path d="m12 3 9 9-9 9-9-9Z"/>',
+  shapePentagon:'<path d="m12 3 9 7-3.5 10h-11L3 10Z"/>',
+  shapeHexagon:'<path d="M7 4h10l5 8-5 8H7l-5-8Z"/>',
+  shapeStar:'<path d="m12 3 2.8 5.6 6.2.9-4.5 4.4 1.1 6.1-5.6-2.9-5.6 2.9 1.1-6.1L3 9.5l6.2-.9Z"/>',
+  shapeBlock:'<path d="M4 8h10V4l7 8-7 8v-4H4Z"/>',
+  shapeLine:'<path d="m4 19 16-14"/>',
+  shapeArrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  shapeHighlight:'<rect x="3" y="8" width="18" height="8" class="ci-amber"/>',
   slicer:'<path class="ci-blue" d="M3 4h18l-7 8v6l-4 2v-8z"/><path d="M4 2h16"/>',
   clearSlicer:'<path d="M3 4h18l-7 8v6l-4 2v-8z"/><path class="ci-teal" d="m17 15 5 5m0-5-5 5"/>',
   share:'<circle cx="5" cy="12" r="3"/><circle cx="19" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><path class="ci-blue" d="m8 10 8-4m-8 8 8 4"/>',
@@ -862,17 +876,48 @@ function buildPresentationSnapshot(){
   return snapshot;
 }
 
+// Ribbon-only positioning: fixed, viewport-clamped menus remain visible even
+// when the Insert strip scrolls horizontally.
+function ribbonMenuPosition(anchor,menu,viewport,margin=8){
+  const width=Math.min(menu.width,Math.max(0,viewport.width-margin*2));
+  const height=Math.min(menu.height,Math.max(0,viewport.height-margin*2));
+  const below=viewport.height-anchor.bottom-margin,above=anchor.top-margin;
+  return {left:Math.max(margin,Math.min(anchor.left,viewport.width-margin-width)),
+    top:Math.max(margin,Math.min(below>=height||below>=above?anchor.bottom:anchor.top-height,viewport.height-margin-height))};
+}
 function ui(){
-  const v=V(),ribbon=el("div",{id:"cvribbon"}),tabs=el("div",{className:"cvtabs"}),body=el("div",{className:"cvbody"}),panels={};
-  const show=n=>{tab=n;for(const k in panels)panels[k].hidden=k!==n;tabs.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===n))};
-  const panel=n=>{tabs.append(btn(n,()=>show(n)));const d=el("div",{className:"cvpanel"});panels[n]=d;body.append(d);return d};
+  const v=V(),ribbon=el("div",{id:"cvribbon"}),tabs=el("div",{className:"cvtabs"}),body=el("div",{id:"cv-ribbon-body",className:"cvbody"}),panels={};
+  const tabBar=el("div",{className:"cv-tab-bar"}),props=el("div",{id:"cvprops",className:"bar"}),editorFold=btn("",()=>setEditorRibbonCollapsed(!ribbonCollapsed));
+  editorFold.id="cv-ribbon-fold";editorFold.classList.add("cv-icon-button");editorFold.setAttribute("aria-controls","cv-ribbon-board cv-ribbon-body cvprops");tabBar.append(tabs,editorFold);
+  const closeRibbonMenus=()=>ribbon.querySelectorAll(".cvdd[open]").forEach(d=>{d.open=false;d.querySelector(".cvlist")?.hidePopover?.()});
+  function setEditorRibbonCollapsed(collapsed){
+    ribbonCollapsed=!!collapsed;if(ribbonCollapsed)closeRibbonMenus();
+    controls.hidden=body.hidden=props.hidden=ribbonCollapsed;
+    ribbon.classList.toggle("cv-ribbon-collapsed",ribbonCollapsed);
+    editorFold.setAttribute("aria-expanded",String(!ribbonCollapsed));
+    const label=ribbonCollapsed?"แสดงเครื่องมือ":"พับเครื่องมือ";
+    editorFold.title=label;editorFold.setAttribute("aria-label",label);
+    editorFold.replaceChildren(ribbonIcon(ribbonCollapsed?"chevronDown":"chevronUp"),el("span",{textContent:label}));
+  }
+  const show=n=>{closeRibbonMenus();tab=n;for(const k in panels)panels[k].hidden=k!==n;tabs.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===n))};
+  const panel=n=>{tabs.append(btn(n,()=>{setEditorRibbonCollapsed(false);show(n)}));const d=el("div",{className:"cvpanel"});panels[n]=d;body.append(d);return d};
   const group=(p,cap,...kids)=>{const g=el("div",{className:"cvgrp"}),r=el("div",{className:"cvrow"});r.append(...kids);g.append(r,el("small",{textContent:cap}));p.append(g)};
   const drop=(label,items,cls="",icon="chart")=>{const d=el("details",{className:"cvdd "+cls}),list=el("div",{className:"cvlist"});
-    for(const [t,fn] of items)list.append(btn(t,()=>{d.open=false;fn()}));const summary=el("summary",{className:"cv-icon-summary"});summary.append(ribbonIcon(icon),el("span",{textContent:label}),el("span",{className:"cv-drop-chevron",textContent:"▾"}));d.append(summary,list);d.addEventListener("toggle",()=>{if(!d.open)return;list.style.left="0px";list.style.right="auto";const r=list.getBoundingClientRect();if(r.right>innerWidth-8)list.style.left=Math.min(0,innerWidth-8-r.right)+"px"});return d};
+    // Native top layer avoids clipping by scroll containers; fixed positioning is
+    // the fallback for browsers without the Popover API.
+    const topLayer=typeof list.showPopover==="function";if(topLayer)list.setAttribute("popover","manual");
+    for(const [t,fn,itemIcon] of items){const item=btn(t,()=>{d.open=false;list.hidePopover?.();fn()});if(itemIcon){item.classList.add("cv-menu-icon");item.prepend(ribbonIcon(itemIcon))}list.append(item)}
+    const summary=el("summary",{className:"cv-icon-summary"});summary.append(ribbonIcon(icon),el("span",{textContent:label}),ribbonIcon("chevronDown"));d.append(summary,list);
+    summary.lastElementChild.classList.add("cv-drop-chevron");
+    const place=()=>{if(!d.open)return;const a=summary.getBoundingClientRect(),r=list.getBoundingClientRect(),pos=ribbonMenuPosition(a,r,{width:innerWidth,height:innerHeight});list.style.left=pos.left+"px";list.style.top=pos.top+"px"};
+    d.addEventListener("toggle",()=>{if(!d.open){list.hidePopover?.();return}if(!d.isConnected||!summary.getClientRects().length){d.open=false;return}if(topLayer&&!list.matches(":popover-open"))list.showPopover();place()});
+    // Close on scrolling the ribbon or outside it; allow scrolling inside the menu.
+    d.addEventListener("keydown",e=>{if(e.key==="Escape"&&d.open){e.stopPropagation();e.preventDefault();d.open=false;list.hidePopover?.();summary.focus()}});
+    return d};
   const home=panel("หน้าแรก"),ins=panel("แทรก"),des=panel("ออกแบบ"),view=panel("มุมมอง");ins.classList.add("cv-insert-panel");
   selBoard=el("select",{ariaLabel:"เลือกแดชบอร์ด"});selBoard.append(el("option",{value:"shared",textContent:"แดชบอร์ดรวม (หลายไฟล์)"}),el("option",{value:"file",textContent:"Canvas ของไฟล์ปัจจุบัน"}));selBoard.onchange=()=>{boardMode=selBoard.value;window.showCanvas()};
   const batch=el("input",{type:"file",multiple:true,accept:".csv,.xlsx,.xls",hidden:true});batch.onchange=async()=>{const files=[...batch.files];batch.value="";if(!files.length)return;const status=$("cv-import-status");status.textContent="กำลังนำเข้า "+files.length+" ไฟล์…";try{const result=await cvImportFiles(files);cvFiles=await cvFileRecords();sync();status.textContent="เพิ่ม "+result.added.length+" ตาราง"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}catch(e){status.textContent="นำเข้าไม่สำเร็จ"}};
-  const controls=el("div",{className:"cv-board-bar"});controls.append(ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot})),el("span",{id:"cv-import-status",role:"status"}),batch);
+  const controls=el("div",{id:"cv-ribbon-board",className:"cv-board-bar"});controls.append(ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot})),el("span",{id:"cv-import-status",role:"status"}),batch);
   undoButton=ribbonButton("undo","เลิกทำ",()=>historyStep(false));undoButton.title="Undo (Ctrl+Z)";
   redoButton=ribbonButton("redo","ทำซ้ำ",()=>historyStep(true));redoButton.title="Redo (Ctrl+Y / Ctrl+Shift+Z)";
   group(home,"ประวัติ",undoButton,redoButton);updateHistoryButtons();
@@ -894,12 +939,15 @@ function ui(){
     im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=el("canvas",{width:Math.round(im.width*k),height:Math.round(im.height*k)});
       c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);const w=Math.min(480,c.width);
       add({t:"image",w,h:Math.round(w*c.height/c.width),src:c.toDataURL(f.type==="image/jpeg"?"image/jpeg":"image/png",.85)})};im.src=u};
-  group(ins,"ภาพประกอบ",ribbonButton("image","รูปภาพ",()=>fi.click()),drop("รูปร่าง",[["▭ สี่เหลี่ยม",()=>box()],["▢ มุมมน",()=>box({r:24})],["○ วงกลม",()=>add({t:"ellipse",w:160,h:160,fill:"#e66c37",stroke:"#a8401a",sw:0,op:1})],
-    ["△ สามเหลี่ยม",()=>poly("triangle")],["◇ ข้าวหลามตัด",()=>poly("diamond")],["⬠ ห้าเหลี่ยม",()=>poly("pentagon")],["⬡ หกเหลี่ยม",()=>poly("hexagon")],["☆ ดาว",()=>poly("star")],["➡ ลูกศรทึบ",()=>poly("block")],
-    ["╱ เส้น",()=>line("line")],["→ เส้นลูกศร",()=>line("arrow")],["▬ แถบไฮไลต์",()=>box({w:300,h:32,fill:"#f2c811",stroke:"#f2c811",op:.5})]],"cvgrid","shapes"));
+  group(ins,"ภาพประกอบ",ribbonButton("image","รูปภาพ",()=>fi.click()),drop("รูปร่าง",[["สี่เหลี่ยม",()=>box(),"shapeRect"],["มุมมน",()=>box({r:24}),"shapeRound"],["วงกลม",()=>add({t:"ellipse",w:160,h:160,fill:"#e66c37",stroke:"#a8401a",sw:0,op:1}),"shapeCircle"],
+    ["สามเหลี่ยม",()=>poly("triangle"),"shapeTriangle"],["ข้าวหลามตัด",()=>poly("diamond"),"shapeDiamond"],["ห้าเหลี่ยม",()=>poly("pentagon"),"shapePentagon"],["หกเหลี่ยม",()=>poly("hexagon"),"shapeHexagon"],["ดาว",()=>poly("star"),"shapeStar"],["ลูกศรทึบ",()=>poly("block"),"shapeBlock"],
+    ["เส้น",()=>line("line"),"shapeLine"],["เส้นลูกศร",()=>line("arrow"),"shapeArrow"],["แถบไฮไลต์",()=>box({w:300,h:32,fill:"#f2c811",stroke:"#f2c811",op:.5}),"shapeHighlight"]],"cvgrid","shapes"));
 
   selTable=el("select",{ariaLabel:"เลือกไฟล์หรือตารางสำหรับสร้างกราฟ"});
-  group(ins,"กราฟ",ribbonSelect(selTable,"page"),ribbonButton("chartAdd","สร้างกราฟ",()=>previewNewChart()),ribbonButton("pageCopy","คัดลอกหน้าจากไฟล์",()=>{const src=selectedTable();if(src)importCanvasPages(src.file);else alert("เลือกไฟล์ก่อน")}));
+  const fileSelect=ribbonSelect(selTable,"page");fileSelect.classList.add("cv-insert-file");
+  selTable.addEventListener("change",()=>{selTable.title=selTable.selectedOptions[0]?.textContent||""});
+  const copyPageButton=ribbonButton("pageCopy","คัดลอกหน้า",()=>{const src=selectedTable();if(src)importCanvasPages(src.file);else alert("เลือกไฟล์ก่อน")});copyPageButton.title="คัดลอกหน้าจากไฟล์";
+  group(ins,"กราฟ",fileSelect,ribbonButton("chartAdd","สร้างกราฟ",()=>previewNewChart()),copyPageButton);
   kpiTargetStatus=el("span",{className:"cv-kpi-target-status",role:"status",textContent:"เลือกกราฟเมื่อเพิ่ม KPI"});
   group(ins,"ตัวชี้วัด KPI",kpiTargetStatus,drop("เพิ่ม KPI",[["ทุกตัวชี้วัด",()=>requestKpis(KPI_KEYS)],...KPI_TYPES.map(([k,t])=>[t,()=>requestKpis([k])])],"","kpiAdd"));
   group(ins,"ตัวกรอง",ribbonButton("slicer","เพิ่ม Slicer",()=>addCanvasSlicer()),ribbonButton("clearSlicer","ล้าง Slicer",clearCanvasSlicers),ribbonButton("slicer","ตัวกรองบนหน้า",openCanvasSlicerPanel));
@@ -912,7 +960,8 @@ function ui(){
   group(des,"ขนาดหน้า",ribbonSelect(sz,"size"));group(des,"สีพื้นหลัง",colorControl);
   group(view,"เลเยอร์",ribbonButton("layers","หน้าต่างเลเยอร์",()=>{LY=!LY;layers()}));
   group(view,"นำเสนอ",ribbonButton("play","พรีเซนต์",()=>present(true),"cv-present-button"));
-  ribbon.append(controls,tabs,body,el("div",{id:"cvprops",className:"bar"}));
+  ribbon.append(controls,tabBar,body,props);
+  ins.addEventListener("scroll",closeRibbonMenus,{passive:true});
 
   const nav=el("div",{id:"cvnav"}),navTools=el("div",{id:"cvnav-tools",hidden:true});
   const fold=btn("แสดงเครื่องมือ ▾",()=>setCanvasPresentTools(navTools.hidden));fold.id="cvnav-fold";fold.setAttribute("aria-controls","cvnav-tools");fold.setAttribute("aria-expanded","false");
@@ -927,7 +976,7 @@ function ui(){
   minus.setAttribute("aria-label","ย่อสไลด์");plus.setAttribute("aria-label","ขยายสไลด์");pan.setAttribute("aria-pressed",String(panMode));w.classList.toggle("cv-pan-mode",panMode);
   zoom.append(minus,el("span",{id:"cv-zoom-value",textContent:"100%"}),plus,reset,pan);workspace.insertBefore(zoom,w);
 
-  v.replaceChildren(ribbon,workspace,nav,fi,el("dialog",{id:"cv-slicer-panel",className:"bi-slicer-dialog"}));show(tab);
+  v.replaceChildren(ribbon,workspace,nav,fi,el("dialog",{id:"cv-slicer-panel",className:"bi-slicer-dialog"}));show(tab);setEditorRibbonCollapsed(ribbonCollapsed);
   railObserver?.disconnect();railObserver=new ResizeObserver(()=>{v.style.setProperty("--cv-ribbon-height",ribbon.offsetHeight+"px");if(!v.hidden&&stage())fit()});railObserver.observe(ribbon);
 }
 function setCanvasPresentTools(expanded){const tools=$("cvnav-tools"),fold=$("cvnav-fold");if(!tools||!fold)return;tools.hidden=!expanded;fold.setAttribute("aria-expanded",String(expanded));fold.textContent=expanded?"พับเครื่องมือ ▴":"แสดงเครื่องมือ ▾"}
@@ -936,7 +985,7 @@ async function present(b){closeMenu();P=b;V().classList.toggle("cvp",b);S=null;M
   render();requestAnimationFrame(fit)}
 const _sync=sync;sync=function(){_sync();const n=$("cvpn");if(n)n.textContent=`${cv.cur+1} / ${cv.pages.length}`};
 addEventListener("fullscreenchange",()=>{if(P&&!document.fullscreenElement)present(false)});
-addEventListener("resize",()=>{if(!V().hidden&&stage())fit()});
+addEventListener("resize",()=>{document.querySelectorAll("#cvribbon .cvdd[open]").forEach(d=>{d.open=false;d.querySelector(".cvlist")?.hidePopover?.()});if(!V().hidden&&stage())fit()});
 addEventListener("keydown",e=>{if(V().hidden||document.getElementById("cv-chart-preview")?.open||document.getElementById("cv-kpi-picker")?.open)return;
   if(P){if(e.key==="Escape")present(false);else if(["ArrowRight","PageDown"," "].includes(e.key)&&cv.cur<cv.pages.length-1){e.preventDefault();go(cv.cur+1)}else if(["ArrowLeft","PageUp"].includes(e.key)&&cv.cur>0)go(cv.cur-1);return}
   if((e.key==="Delete"||e.key==="Backspace")&&S&&!e.target.closest("input,textarea,select,[contenteditable=true]"))del();

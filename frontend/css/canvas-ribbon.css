@@ -1,0 +1,44 @@
+/* Canvas editor only. Keep menu flyouts above the scrolling tool strip. */
+#cvribbon{min-width:0;max-width:100%;box-sizing:border-box}
+#cvribbon .cv-tab-bar{display:flex;align-items:center;gap:6px;min-width:0;background:var(--rail);border-bottom:1px solid var(--line)}
+#cvribbon .cv-tab-bar .cvtabs{flex:1 1 auto;min-width:0;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;border:0;border-radius:0}
+#cvribbon .cv-tab-bar .cvtabs button{flex:0 0 auto;margin:0;white-space:nowrap}
+#cvribbon #cv-ribbon-fold{flex:0 0 auto;margin:3px 6px 3px 0;height:36px;min-height:36px;max-height:36px;padding:0 8px;color:var(--ink);background:var(--card);border:1px solid var(--line)}
+#cvribbon #cv-ribbon-fold .cv-ribbon-icon{width:16px;height:16px;flex:0 0 16px}
+#cvribbon.cv-ribbon-collapsed .cv-tab-bar{border-bottom:0;border-radius:9px}
+#cvribbon #cv-ribbon-board[hidden],#cvribbon #cv-ribbon-body[hidden],#cvribbon #cvprops[hidden]{display:none!important}
+#cvribbon .cvdd .cvlist{position:fixed;inset:auto;left:0;top:0;margin:0;z-index:90;width:max-content;min-width:min(170px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:min(65dvh,calc(100dvh - 16px));overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink);border-color:var(--line)}
+#cvribbon .cvdd[open] .cvlist[popover]:not(:popover-open){display:none}
+#cvribbon .cvdd:not([open]) .cvlist{display:none}
+#cvribbon .cv-icon-summary .cv-drop-chevron{width:12px;height:12px;flex:0 0 12px;margin:0;color:var(--ink)}
+#cvribbon .cvlist button{white-space:normal;color:var(--ink);background:var(--card)}
+#cvribbon .cvlist button:hover{background:var(--rail)}
+#cvribbon .cv-insert-panel .cvgrp{border:0;border-right:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent}
+#cvribbon .cv-insert-panel .cvgrp:last-child{border-right:0}
+#cvribbon .cv-insert-panel .cvgrp small{color:var(--ink);font-size:11px;font-weight:500;line-height:16px;white-space:nowrap;margin:0}
+#cvribbon .cv-insert-panel :is(button,select,summary,input,.cv-icon-color){color:var(--ink);background:var(--card);border-color:var(--line);margin:0}
+#cvribbon .cv-insert-panel :is(button,select,summary):focus-visible,#cvribbon #cv-ribbon-fold:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#cvribbon .cv-insert-panel .cv-kpi-target-status{color:var(--ink);background:var(--card);border-color:var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cvribbon .cv-insert-panel .cv-icon-select>select{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Desktop: a genuine one-row scroller, not a row that can wrap at smaller widths. */
+@media(min-width:1001px){
+  #cvribbon .cv-insert-panel:not([hidden]){--cv-control-height:36px;display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;align-items:stretch;gap:0;padding:6px 6px 4px;min-width:0;max-width:100%;scrollbar-width:thin;overscroll-behavior-x:contain}
+  #cvribbon .cv-insert-panel .cvgrp{flex:0 0 auto;min-width:max-content;max-width:none;padding:3px 8px 2px;gap:3px;justify-content:space-between;align-items:stretch}
+  #cvribbon .cv-insert-panel .cvgrp .cvrow{display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:5px;min-width:0;max-width:none;height:36px;min-height:36px;max-height:36px}
+  #cvribbon .cv-insert-panel .cvrow>*{flex:0 0 auto;align-self:center;margin:0;box-sizing:border-box}
+  #cvribbon .cv-insert-panel .cvrow>button,#cvribbon .cv-insert-panel .cvrow>details,#cvribbon .cv-insert-panel .cvrow>details>summary,#cvribbon .cv-insert-panel .cvrow>.cv-icon-select,#cvribbon .cv-insert-panel .cvrow>.cv-icon-select>select,#cvribbon .cv-insert-panel .cvrow>.cv-kpi-target-status,#cvribbon .cv-insert-panel .cvrow>.cv-icon-color{height:36px;min-height:36px;max-height:36px;box-sizing:border-box;margin:0}
+  #cvribbon .cv-insert-panel .cv-icon-button,#cvribbon .cv-insert-panel .cv-icon-summary{padding:0 7px;gap:5px;align-items:center}
+  #cvribbon .cv-insert-panel .cv-insert-file{width:180px;min-width:180px;max-width:180px}
+  #cvribbon .cv-insert-panel .cv-insert-file>select{width:100%;min-width:0;max-width:180px;padding-block:0}
+  #cvribbon .cv-insert-panel .cvgrp .cv-kpi-target-status{width:128px;min-width:0;max-width:128px;display:block;line-height:34px;padding:0 7px}
+}
+/* Touch keeps a larger tap target and can wrap groups without horizontal page overflow. */
+@media(max-width:1000px){
+  #cvribbon #cv-ribbon-fold{height:44px;min-height:44px;max-height:44px}
+  #cvribbon .cv-insert-panel .cvgrp{border-right:0}
+  #cvribbon .cv-insert-panel .cvgrp small{white-space:normal}
+  #cvribbon .cvgrid .cvlist{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:480px){#cvribbon #cv-ribbon-fold span{display:none}#cvribbon #cv-ribbon-fold{min-width:44px;justify-content:center}}
+#cvribbon .cvlist button.cv-menu-icon{display:flex;align-items:center;gap:7px;min-height:32px;text-align:left}
+#cvribbon .cvlist button.cv-menu-icon .cv-ribbon-icon{width:18px;height:18px;flex:0 0 18px}
