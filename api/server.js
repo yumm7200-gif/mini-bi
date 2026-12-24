@@ -31,10 +31,11 @@ function createApp(pool, env = process.env, appDb = null) {
     methods: ["GET", "POST", "PUT", "DELETE"],
   }));
   const json = express.json({ limit: "20kb" });
-  app.use((req, res, next) => (/^\/api\/(projects|auth)/i.test(req.path) ? next() : json(req, res, next)));
+  app.use((req, res, next) => (/^\/api\/(projects|auth|shares?)(?:\/|$)/i.test(req.path) ? next() : json(req, res, next)));
   app.use(rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }));
   app.use((req, res, next) => {
-    if (env.API_KEY && req.path !== "/api/health" && req.get("x-api-key") !== env.API_KEY)
+    const publicShare = /^\/api\/share\/[a-f0-9]{48}$/.test(req.path) && req.method === "GET" || /^\/api\/share\/[a-f0-9]{48}\/open$/.test(req.path) && req.method === "POST";
+    if (env.API_KEY && !publicShare && req.path !== "/api/health" && req.get("x-api-key") !== env.API_KEY)
       return res.status(401).json({ message: "unauthorized" });
     next();
   });
@@ -79,7 +80,13 @@ function createApp(pool, env = process.env, appDb = null) {
     } finally { client?.release(); }
   });
 
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
+    if (/^\/api\/shares?(?:\/|$)/.test(req.path)) {
+      res.set("Cache-Control", "no-store, private");
+      if (err.type === "entity.parse.failed") return res.status(400).json({ message: "ข้อมูล JSON ไม่ถูกต้อง" });
+      if (err.type !== "entity.too.large" && !/CORS/.test(err.message)) console.error("Share API error", err.code || err.type || err.name);
+      return res.status(err.type === "entity.too.large" ? 413 : /CORS/.test(err.message) ? 403 : 500).json({ message: err.type === "entity.too.large" ? "พรีเซนต์ใหญ่เกิน 8 MB" : "ไม่สามารถดำเนินการกับลิงก์ได้" });
+    }
     const cors = /CORS/.test(err.message);
     if (err.type === "entity.too.large") return res.status(413).json({ message: "ไฟล์ใหญ่เกินไป (สูงสุด 8 MB)" });
     if (!cors) console.error(err);
@@ -98,3 +105,4 @@ if (require.main === module) {
   const appDb = process.env.DATABASE_URL_APP ? new Pool({ connectionString: process.env.DATABASE_URL_APP, max: 3 }) : null;
   createApp(pool, process.env, appDb).listen(port, () => console.log(`Mini BI API [${process.env.APP_ENV || "dev"}] :${port}`));
 }
+

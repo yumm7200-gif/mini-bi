@@ -33,6 +33,7 @@ module.exports = function auth(app, db) {
     } catch (e) { next(e); }
   };
   app.use(["/api/datasets", "/api/query", "/api/projects"], guard);
+  require("./shares").setupShares(app, db, guard);
   app.post("/api/auth/logout", guard, wrap(async (req, res) => {
     await db.query("DELETE FROM app.sessions WHERE token_hash=$1", [req.tokenHash]); res.json({ ok: true });
   }));
