@@ -37,3 +37,4 @@
 .sv-fullscreen .sv-navigation:hover,.sv-fullscreen .sv-navigation:focus-within{opacity:1}
 .sv-fullscreen:not(.sv-tools-expanded) .sv-chart.sv-selected{outline:none}
 @media(max-width:700px){.sv-fullscreen .sv-toolbar{left:6px;right:6px;top:58px}.sv-full-controls button{min-height:40px}}
+.bi-advanced-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:12px;color:#252423;background:#f3f8fa;font-size:13px}

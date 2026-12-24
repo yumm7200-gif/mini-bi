@@ -376,7 +376,7 @@ async function toPdf(cvs,name){
 const pdfName=s=>(current||"report").replace(/\.\w+$/,"")+"-"+s+".pdf";
 function chartPages(){
   const bg=themeVar("--card","#fff"),ink=themeVar("--ink","#000");
-  return charts.map((ch,i)=>{const t=$("grid").children[i].querySelector(".title"),src=ch.canvas,pad=24,hh=56,c=el("canvas");
+  return charts.flatMap((ch,i)=>{if(!ch)return [];const t=$("grid").children[i].querySelector(".title"),src=ch.canvas,pad=24,hh=56,c=el("canvas");
     c.width=src.width+pad*2;c.height=src.height+hh+pad;const g=c.getContext("2d");
     g.fillStyle=bg;g.fillRect(0,0,c.width,c.height);g.fillStyle=ink;
     g.font="600 22px 'Segoe UI','Leelawadee UI','Noto Sans Thai',sans-serif";g.fillText(t.value||t.placeholder,pad,38);
@@ -409,6 +409,7 @@ const TYPES=[["bar","คอลัมน์แบบกลุ่ม","M5 20V12M12
  ["hbar","แท่งแนวนอนแบบกลุ่ม","M4 5h8M4 12h15M4 19h11"],["stackbar","แท่งแนวนอนซ้อน","M4 5h5M12 5h3M4 12h8M15 12h5M4 19h4M11 19h3"],["stackbar100","แท่งแนวนอนซ้อน 100%","M4 5h9M16 5h4M4 12h5M12 12h8M4 19h11M18 19h2"],
  ["line","เส้น","M3 17l5-6 4 3 8-9"],["area","พื้นที่","M3 19v-4l5-4 4 3 8-8v13z"],["pie","วงกลม","M12 3v9h9A9 9 0 1 1 12 3z"],
  ["doughnut","โดนัท","M12 3a9 9 0 1 0 9 9h-5a4 4 0 1 1-4-4z"],["radar","เรดาร์","M12 3l8 6-3 10H7L4 9z"],["polarArea","โพลาร์","M12 12V3M12 12l8 5M12 12l-8 5"]];
+if(typeof BIAdvanced!=="undefined")TYPES.push(...BIAdvanced.types);
 function norm100(s,labels,sets){if(!/100$/.test(s.type))return;
   labels.forEach((_,j)=>{const tot=sumFinite(sets.map(g=>g.data[j]).filter(Number.isFinite).map(Math.abs));
     sets.forEach(g=>{const v=g.data[j];g.data[j]=Number.isFinite(v)&&Number.isFinite(tot)&&tot>0?v/tot*100:null})})}
@@ -462,6 +463,7 @@ function mountPane(){
     parts.push(fld("หัวข้อ",ti));
   }
   parts.push(set);
+  if(typeof BIAdvanced!=="undefined"&&BIAdvanced.has(s.type))parts.push(advancedVisualControls(s,raw,model,(key,value)=>{if(!active())return;s[key]=value;if(key==="comboField")s.comboAgg=recommendedAgg(value);view.paint();mountPane()}));
   const ratioSlot=el("div");const buildRatio=()=>ratioSlot.replaceChildren(ratioControls(s,raw,model,()=>{if(active())view.paint()},active));buildRatio();
   const semanticChanged=()=>{if(!active())return;view.paint();buildRatio()};
   parts.push(ratioSlot);

@@ -122,7 +122,7 @@ function filteredPlot(item){
   const p=item.chart.plot,index=filters.get(item.id);if(index===undefined||!p.labels||index<0||index>=p.labels.length)return {...p,indices:p.labels.map((_,i)=>i)};
   const actual=p.actual.map(g=>({name:g.name,data:[g.data[index]??null]})),sets=p.sets.map(g=>({name:g.name,data:[g.data[index]??null]}));
   if(p.mode==="total"||p.mode==="max"){const values=actual.flatMap(g=>g.data.filter(Number.isFinite)),den=p.mode==="total"?values.reduce((a,b)=>a+b,0):Math.max(...values);sets.forEach((g,k)=>g.data=actual[k].data.map(v=>Number.isFinite(v)&&Number.isFinite(den)&&(p.mode==="max"?den>0:den!==0)?v/den*100:null))}
-  return {...p,labels:[p.labels[index]],sets,actual,indices:[index]};
+  return {...p,...(typeof BIAdvanced!=="undefined"?BIAdvanced.sliced(p,[index]):{}),labels:[p.labels[index]],sets,actual,indices:[index]};
 }
 const shares=(values,chart,index)=>{const list=values.map((v,i)=>chart.getDataVisibility(i)&&Number.isFinite(v)&&v>=0?v:null),sum=list.reduce((a,b)=>a+(b??0),0);return list.map(v=>v!==null&&sum>0?v/sum*100:null)};
 const circularLabels={id:"viewerCircularLabels",afterDatasetsDraw(ch){if(!isPie(ch.config.type))return;const ctx=ch.ctx;ctx.save();try{ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="600 12px sans-serif";ctx.fillStyle="#fff";ctx.strokeStyle="#000a";ctx.lineWidth=2;const v=shares(ch.data.datasets[0]?.data||[],ch,0);ch.getDatasetMeta(0).data.forEach((arc,i)=>{if(!(v[i]>0)||!arc.getProps||arc.hidden)return;const a=arc.getProps(["x","y","startAngle","endAngle","outerRadius","innerRadius"],false),r=a.innerRadius+(a.outerRadius-a.innerRadius)*.62,t=v[i].toFixed(1)+"%";if(r*Math.abs(a.endAngle-a.startAngle)<ctx.measureText(t).width+5||a.outerRadius-a.innerRadius<15)return;const angle=(a.startAngle+a.endAngle)/2,x=a.x+r*Math.cos(angle),y=a.y+r*Math.sin(angle);ctx.strokeText(t,x,y);ctx.fillText(t,x,y)})}finally{ctx.restore()}}};
@@ -135,6 +135,9 @@ function renderChart(d,item){
   if(["table","rawtable"].includes(c.type)){if(!c.table?.length)host.textContent="ไม่พบข้อมูล";else table(host,c);return}if(!window.Chart||!c.plot){host.textContent="ไม่สามารถโหลดกราฟได้";return}
   const p=filteredPlot(item),type=horizontal(c.type)||stacked(c.type)||c.type==="bar"?"bar":c.type==="area"?"line":c.type,pie=isPie(c.type),soft=["area","radar"].includes(c.type),accent=color(c.color,"#118dff");
   if(!p.labels.length)return host.textContent="ไม่พบข้อมูล";
+  if(typeof BIAdvanced!=="undefined"&&BIAdvanced.has(c.type)){
+    const cv=el("canvas");host.append(cv);try{const chart=BIAdvanced.draw(cv,{type:c.type},p,{metric:c.metric,axis:c.axis,ratio:c.ratio,accent,onPoint:i=>chooseFilter(item.id,p.indices[i],true)});if(chart)charts.push(chart)}catch(e){host.textContent="วาดกราฟไม่ได้"}return;
+  }
   if(!["bar","line","pie","doughnut","radar","polarArea"].includes(type))return host.textContent="ไม่รองรับกราฟชนิดนี้";
   if(pie&&p.sets.some(g=>g.data.some(v=>v<0)))return host.textContent="กราฟวงกลมไม่รองรับค่าติดลบ";
   const cv=el("canvas");host.append(cv);
@@ -150,7 +153,7 @@ function renderKpi(d,item){
   const k=item.kpi||{},source=doc.pages.flatMap(p=>p.items).find(i=>i.id===k.sourceId&&i.chart&&(!k.chartId||i.chart.chartId===k.chartId)),index=source?filters.get(source.id):undefined,metric=["groups","aggregate","min","max"].indexOf(k.metric);let summary=k.value,detail=summary?.detail||"";
   if(index!==undefined){const exact=source.chart.summaries?.[index]?.[metric];if(exact){summary=exact;detail=exact.detail}else detail="ค่า ณ ตอนแชร์ · ไม่ได้รวมตัวกรอง Viewer"}
   const value=summary?typeof summary.value==="number"?summary.ratio?rate(summary.value):fmt(summary.value)+(summary.percent?"%":""):text(summary.value)||"–":"–";
-  d.classList.add("sv-kpi");const accent=color(item.accent,"#118dff");d.style.borderLeftColor=accent;d.style.background=color(item.back,"#fff");d.style.color=color(item.color);const sourceName=el("small",{textContent:text(k.sourceTitle)});sourceName.style.color=accent;const strong=el("strong",{textContent:value});strong.style.color=color(item.valueColor,accent);strong.style.fontSize=number(item.fs,27,8,100)+"px";d.append(sourceName,el("small",{textContent:text(k.file)}),el("span",{className:"sv-kpi-label",textContent:text(k.label)}),strong);if(item.detail!==false)d.append(el("small",{textContent:text(k.method)}),el("small",{textContent:text(detail)}));
+  d.classList.add("sv-kpi");const accent=color(item.accent,"#118dff");d.style.borderLeftColor=accent;d.style.background=color(item.back,"#fff");d.style.color=color(item.color);const sourceName=el("small",{textContent:text(k.sourceTitle)});sourceName.style.color=accent;const strong=el("strong",{textContent:value});strong.style.color=typeof BICanvasTools!=="undefined"?color(BICanvasTools.kpiColor(item.colorRule,summary?.value,item.valueColor||accent),accent):color(item.valueColor,accent);strong.style.fontSize=number(item.fs,27,8,100)+"px";d.append(sourceName,el("small",{textContent:text(k.file)}),el("span",{className:"sv-kpi-label",textContent:text(k.label)}),strong);if(item.detail!==false)d.append(el("small",{textContent:text(k.method)}),el("small",{textContent:text(detail)}));
 }
 function object(it){
   const d=el("div",{className:"sv-object"});d.dataset.id=text(it.id);Object.assign(d.style,{left:number(it.x)+"px",top:number(it.y)+"px",width:number(it.w,0,0,10000)+"px",height:number(it.h,0,0,10000)+"px",opacity:number(it.op,1,0,1),fontFamily:fonts.includes(it.ff)?'"'+it.ff+'",sans-serif':""});

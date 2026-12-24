@@ -4,7 +4,7 @@ const SZ=[[1280,720,"16:9 (1280×720)"],[1024,768,"4:3 (1024×768)"],[800,800,"1
  PAL=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
 const M=new Set();let LY=false;
 let cv=blank(),name="",S=null,K=1,P=false,T,dirty=false,selChart,kpiTargetStatus,selFile,selTable,selBoard,fi,railObserver,cvFiles=[],boardMode="shared",boardSeq=0,zoomFactor=1,panMode=false,copyBusy=false;
-let canvasInk=null,ribbonCollapsed=false;
+let canvasInk=null,ribbonCollapsed=false,smartGuides=true,presentStarted=0;
 const V=()=>$("canvasview"),stage=()=>$("cvstage"),pg=()=>cv.pages[cv.cur].items,cur=()=>pg().find(i=>i.id===S);
 const cdb=async(m,f)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction("canvas",m),q=f(t.objectStore("canvas"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const SHARED_BOARD="\u0000mini-bi-combined";
@@ -209,7 +209,7 @@ function makeKpi(d,it){
   const detail=el("div",{className:"cv-kpi-detail",textContent:pointDetail||"เลือกกราฟต้นทางใหม่"});
   const how=el("div",{className:"cv-kpi-method",textContent:method});
   d.title=[ref?.title,filename,label,method,pointDetail].filter(Boolean).join("\n");
-  value.style.fontSize=(it.fs||27)+"px";value.style.color=it.valueColor||accent;d.append(source,file,title,value);if(it.detail!==false)d.append(how,detail);
+  value.style.fontSize=(it.fs||27)+"px";value.style.color=typeof BICanvasTools!=="undefined"?BICanvasTools.kpiColor(it.colorRule,item?.value,it.valueColor||accent):it.valueColor||accent;d.append(source,file,title,value);if(it.detail!==false)d.append(how,detail);
 }
 function linkSourceChoices(){
   return [...pg().filter(i=>i.t==="chart"&&i.spec&&i.spec.type!=="rawtable").map(i=>["canvas:"+i.id,"Canvas · "+(i.spec.title||autoName(i.spec))+" · "+sourceName(i.spec)]),...sourceFiles().flatMap(f=>fileCharts(f.name).filter(s=>s.type!=="rawtable").map(s=>[reportChoice(f.name,s.chartId),"Report · "+(s.title||autoName(s))+" · "+f.name]))];
@@ -283,11 +283,14 @@ function mkChart(c,spec,host){
   if(s.src&&!ctx){host.textContent="ไม่พบไฟล์ต้นทาง: "+sourceName(s);return null}
   if(!(ctx?.cols||cols).includes(s.x)||(s.agg!=="ratio"&&!(ctx?.cols||cols).includes(s.y)&&!(ctx?.model||model).m?.[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
   try{
-    const {labels,sets,actual,mode,warning}=displayData(data(s,ctx),s,ctx),negative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0));
+    const rows=data(s,ctx),{labels,sets,actual,mode,warning}=displayData(rows,s,ctx),negative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0));
     c.dataset.displayMode=mode;if(!labels.length){host.textContent="ไม่พบข้อมูลหลังกรอง";return null}
     if(warning&&sets.every(g=>g.data.every(v=>v===null))){host.textContent=warning;return null}
     const pie=["pie","doughnut","polarArea"].includes(s.type),color=s.hex||{green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"]||"#118DFF",
       type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
+    if(typeof BIAdvanced!=="undefined"&&BIAdvanced.has(s.type)){
+      return BIAdvanced.draw(c,s,advancedPlot(rows,s,ctx,{labels,sets,actual,mode,warning}),{metric:metricLabel(s,ctx?.model||model),axis:s.x,ratio:isRatioMetric(s,ctx?.rows||raw,ctx?.model||model),accent:color,onPoint:index=>{const v=labels[index];if(P&&v!==undefined&&toggleChartPoint(spec,v,ctx)){save();render()}}});
+    }
     if(pie&&negative){host.textContent="กราฟวงกลมไม่รองรับค่าติดลบ กรุณาใช้กราฟแท่ง";return null}
     return new Chart(c,{type,data:{labels,datasets:sets.map((g,k)=>{const col=g.name===null?color:PAL[k%12];
         return {label:g.name===null?(s.title||autoName(s)):g.name||"(ว่าง)",data:pie&&negative?g.data.map(()=>null):g.data,...(pie?{backgroundColor:labels.map((_,i)=>PAL[i%12]),borderColor:"#fff"}:{backgroundColor:soft?col+"55":col,borderColor:col,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
@@ -297,7 +300,7 @@ function mkChart(c,spec,host){
 }
 /* กราฟบนกระดาษ: พื้นหลัง ไฮไลท์แท่ง และรายละเอียดเมื่อชี้ */
 Chart.register({id:"cvHover",
-  beforeUpdate(ch){if(!ch.canvas.closest("#cvstage")||ch.config.type!=="bar")return;
+  beforeUpdate(ch){if(!ch.canvas.closest("#cvstage")||ch.config.type!=="bar"||ch.canvas.dataset.advanced)return;
     ch.canvas.style.pointerEvents="auto";ch.data.datasets.forEach(d=>{if(d.type&&d.type!=="bar")return;d.hoverBackgroundColor="#F2C80F";d.hoverBorderColor="#252423";d.hoverBorderWidth=2});
     const fmt=v=>v.toLocaleString("th-TH",{maximumFractionDigits:2}),t=ch.options.plugins.tooltip;
     t.callbacks.afterBody=items=>{const i=items[0];if(!i)return[];
@@ -373,6 +376,14 @@ function moveSelectionToPage(index){
   const ids=movePageObjects(cv.pages,cv.cur,index,M.size?[...M]:[S],liveBounds);
   if(!ids.length)return false;cv.cur=index;M.clear();ids.forEach(id=>M.add(id));S=ids.at(-1);save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"});return true;
 }
+function arrangeSelection(mode){
+  const items=pg().filter(i=>M.has(i.id)||i.id===S),moves=BICanvasTools.align(items,mode);
+  if(!moves.length)return alert("เลือกวัตถุอย่างน้อย 2 กลุ่ม (กระจายใช้ 3 กลุ่ม) ที่ไม่ล็อก ไม่ซ่อน และไม่มีเส้นเชื่อม");
+  for(const m of moves){const it=items.find(i=>i.id===m.id);it.x=m.x;it.y=m.y}save();render();
+}
+const arrangeChoices=[["left","ชิดซ้าย","alignLeft"],["center","กึ่งกลางแนวนอน","alignCenter"],["right","ชิดขวา","alignRight"],["top","ชิดบน","alignTop"],["middle","กึ่งกลางแนวตั้ง","alignMiddle"],["bottom","ชิดล่าง","alignBottom"],["distX","กระจายแนวนอน","distributeX"],["distY","กระจายแนวตั้ง","distributeY"]];
+function clearSmartGuides(){stage()?.querySelectorAll(".cv-smart-guide").forEach(n=>n.remove())}
+function showSmartGuides(result){clearSmartGuides();for(const a of ["x","y"])if(Number.isFinite(result[a])){const n=el("div",{className:"cv-smart-guide "+a});n.style[a==="x"?"left":"top"]=result[a]+"px";stage().append(n)}}
 function pageDropTarget(x,y){
   const rail=$("cvpages");if(!rail)return null;const r=rail.getBoundingClientRect();if(x<r.left||x>r.right||y<r.top||y>r.bottom)return null;
   return [...rail.querySelectorAll(".cv-page")].find(n=>{const b=n.getBoundingClientRect();return Number(n.dataset.pageIndex)!==cv.cur&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom})||null;
@@ -386,12 +397,16 @@ const down=(e,it,d)=>{
   const sx=e.clientX,sy=e.clientY,move=pg().filter(i=>M.has(i.id)).map(i=>[i,i.t==="connector"?JSON.parse(JSON.stringify(i)):{x:i.x,y:i.y}]);let dragged=false;
   const restore=()=>{for(const [i,o] of move){Object.assign(i,JSON.parse(JSON.stringify(o)));const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors()};
   const moveTo=m=>{if(!dragged&&Math.hypot(m.clientX-sx,m.clientY-sy)<4)return;dragged=true;
-    const target=pageDropTarget(m.clientX,m.clientY);highlightPageDrop(target);if(target){restore();return}
-    const dx=(m.clientX-sx)/K,dy=(m.clientY-sy)/K;for(const [i,o] of move){if(i.t==="connector")moveConnector(i,o,dx,dy);else{i.x=Math.round(o.x+dx);i.y=Math.round(o.y+dy)}const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors()};
+    const target=pageDropTarget(m.clientX,m.clientY);highlightPageDrop(target);if(target){clearSmartGuides();restore();return}
+    let dx=(m.clientX-sx)/K,dy=(m.clientY-sy)/K;
+    if(smartGuides&&typeof BICanvasTools!=="undefined"&&!m.altKey&&!move.some(([i])=>i.t==="connector")){
+      const b=BICanvasTools.bounds(move.map(([i,o])=>({...liveBounds(i),x:o.x,y:o.y}))),other=pg().filter(i=>!M.has(i.id)&&!i.hide&&i.t!=="connector").map(liveBounds),[W,H]=cv.size;
+      if(b){const match=BICanvasTools.snap(b,other,W,H,dx,dy,6/Math.max(K,.1));dx=match.dx;dy=match.dy;showSmartGuides(match)}
+    }else clearSmartGuides();for(const [i,o] of move){if(i.t==="connector")moveConnector(i,o,dx,dy);else{i.x=Math.round(o.x+dx);i.y=Math.round(o.y+dy)}const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors()};
   const finish=(m,cancel)=>{d.onpointermove=d.onpointerup=d.onpointercancel=d.onlostpointercapture=null;const target=!cancel&&m&&dragged?pageDropTarget(m.clientX,m.clientY):null;highlightPageDrop(null);
-    if(cancel){restore();return}if(target){restore();moveSelectionToPage(Number(target.dataset.pageIndex));return}if(!dragged)return;
-    const r=stage().getBoundingClientRect();if(m.clientX<r.left||m.clientX>r.right||m.clientY<r.top||m.clientY>r.bottom){restore();return}
-    moveTo(m);save();syncPages()};
+    if(cancel){clearSmartGuides();restore();return}if(target){clearSmartGuides();restore();moveSelectionToPage(Number(target.dataset.pageIndex));return}if(!dragged)return;
+    const r=stage().getBoundingClientRect();if(m.clientX<r.left||m.clientX>r.right||m.clientY<r.top||m.clientY>r.bottom){clearSmartGuides();restore();return}
+    moveTo(m);clearSmartGuides();save();syncPages()};
   d.onpointermove=moveTo;d.onpointerup=m=>finish(m,false);d.onpointercancel=d.onlostpointercapture=()=>finish(null,true)};
 const edit=(d,it)=>{const t=d.querySelector(".tx");d.querySelectorAll(".h").forEach(x=>x.remove());t.contentEditable="true";t.focus();getSelection().selectAllChildren(t);
   t.onkeydown=e=>{if(e.key==="Escape")t.blur();e.stopPropagation()};
@@ -421,7 +436,8 @@ function fit(){const [W,H]=cv.size,wrap=$("cvwrap"),compact=matchMedia("(max-wid
   const z=$("cvsizer");z.style.width=W*K+"px";z.style.height=H*K+"px";stage().style.cssText=`width:${W}px;height:${H}px;transform:scale(${K});background:${cv.bg}`;const label=$("cv-zoom-value");if(label)label.textContent=Math.round(K*100)+"%";
 }
 function changeCanvasZoom(factor){const wrap=$("cvwrap");zoomFactor=Math.max(1,Math.min(6,factor));const x=(wrap.scrollLeft+wrap.clientWidth/2)/K,y=(wrap.scrollTop+wrap.clientHeight/2)/K;fit();wrap.scrollLeft=Math.max(0,x*K-wrap.clientWidth/2);wrap.scrollTop=Math.max(0,y*K-wrap.clientHeight/2)}
-function render(){const st=stage();st.querySelectorAll(".chart").forEach(c=>c._ch?.destroy());st.replaceChildren(...pg().map(i=>{try{return mk(i)}catch(e){console.warn("Canvas item",i.id,e);const fallback=el("div",{className:"cvi cv-broken-item",textContent:"แสดงวัตถุไม่ได้: "+e.message});fallback.dataset.id=i.id;Object.assign(fallback.style,{left:(i.x||0)+"px",top:(i.y||0)+"px",width:(i.w||200)+"px",height:(i.h||100)+"px"});fallback.onpointerdown=()=>{S=i.id};return fallback}}));st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync();if(P)canvasInk?.mount()}
+function render(){const st=stage();st.querySelectorAll(".chart").forEach(c=>c._ch?.destroy());st.replaceChildren(...pg().map(i=>{try{return mk(i)}catch(e){console.warn("Canvas item",i.id,e);const fallback=el("div",{className:"cvi cv-broken-item",textContent:"แสดงวัตถุไม่ได้: "+e.message});fallback.dataset.id=i.id;Object.assign(fallback.style,{left:(i.x||0)+"px",top:(i.y||0)+"px",width:(i.w||200)+"px",height:(i.h||100)+"px"});fallback.onpointerdown=()=>{S=i.id};return fallback}}));if(typeof BICanvasTools!=="undefined")for(const it of BICanvasTools.masterItems(cv.master,cv.size).reverse()){const d=mk(it);d.classList.add("cv-master-object");d.removeAttribute("data-id");d.onpointerdown=d.oncontextmenu=d.ondblclick=null;st.prepend(d)}
+  st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync();if(P)canvasInk?.mount()}
 const go=i=>{cv.cur=i;S=null;M.clear();save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
 const add=it=>{if(it.t==="chart"&&it.spec){const used=new Set(cv.pages.flatMap(p=>p.items.filter(i=>i.t==="chart").map(i=>i.spec?.chartId)));if(!it.spec.chartId||used.has(it.spec.chartId))it.spec.chartId=newChartId()}M.clear();const n=pg().length%8*30;Object.assign(it,{id:uid(),x:60+n,y:60+n});pg().push(it);M.add(it.id);S=it.id;save();render()};
 const orderItem=front=>{const items=pg(),it=cur();if(!it)return;const ids=new Set(M.size?[...M]:[it.id]),selected=items.filter(i=>ids.has(i.id)),rest=items.filter(i=>!ids.has(i.id));cv.pages[cv.cur].items=front?[...rest,...selected]:[...selected,...rest];save();render()};
@@ -438,6 +454,7 @@ function shift(dir){const a=pg(),sel=a.filter(i=>M.has(i.id));if(!sel.length)ret
 const label=i=>i.name||(i.t==="text"?"ข้อความ: "+(i.text||"").slice(0,24):i.t==="chart"?"กราฟ: "+(i.spec?.title||(i.spec?autoName(i.spec):"ไม่พบการตั้งค่า")):i.t==="kpi"?"KPI: "+(i.title||KPI_TYPES.find(x=>x[0]===i.metric)?.[1]||"ค่า"):i.t==="slicer"?"Slicer: "+(i.slicer?.column||""):i.t==="connector"?"เส้นเชื่อม":i.t==="image"?"รูปภาพ":i.t==="line"?"เส้น":i.t==="arrow"?"ลูกศร":"รูปร่าง");
 function layers(){const p=$("cvlayers");if(!p)return;p.hidden=!LY||P;if(p.hidden)return;
   const b=(text,title,fn)=>el("button",{textContent:text,title,onclick:fn});
+  const layerIcon=(key,title,fn)=>{const n=ribbonButton(key,"",fn);n.title=title;n.setAttribute("aria-label",title);return n};
   const head=el("div",{className:"lyhead"});head.append(el("strong",{textContent:"เลเยอร์ (หน้าปัจจุบัน)"}),b("✕","ปิด",()=>{LY=false;layers()}));
   const tools=el("div",{className:"lytools"});tools.append(b("รวมกลุ่ม","เลือกตั้งแต่ 2 ชิ้น",()=>grp(true)),b("แยกกลุ่ม","แยกกลุ่มที่เลือก",()=>grp(false)),b("↑","เลื่อนขึ้น",()=>shift(1)),b("↓","เลื่อนลง",()=>shift(-1)));
   const rows=[];let last,n=0;const nums={};pg().forEach(i=>{if(i.g&&!nums[i.g])nums[i.g]=++n});
@@ -446,7 +463,7 @@ function layers(){const p=$("cvlayers");if(!p)return;p.hidden=!LY||P;if(p.hidden
     const r=el("div",{className:"lyrow"+(M.has(i.id)?" on":"")+(i.g?" child":"")}),c=el("input",{type:"checkbox",checked:M.has(i.id),ariaLabel:"เลือก "+label(i)});
     c.onchange=()=>toggle(i);
     const t=el("span",{textContent:label(i),title:"ดับเบิลคลิกเพื่อเปลี่ยนชื่อ",onclick:()=>{if(S!==i.id){pick(i.id);render()}},ondblclick:()=>{const q=el("input",{value:label(i)});q.onkeydown=e=>{e.stopPropagation();if(e.key==="Enter")q.blur()};q.onblur=()=>{i.name=q.value.trim();save();layers()};t.replaceWith(q);q.focus()}});
-    r.append(c,t,b(i.hide?"🚫":"👁",i.hide?"แสดง":"ซ่อน",()=>{i.hide=!i.hide;save();render()}),b(i.lock?"🔒":"🔓",i.lock?"ปลดล็อก":"ล็อก",()=>{i.lock=!i.lock;save();render()}));rows.push(r)});
+    r.append(c,t,layerIcon(i.hide?"eyeOff":"eye",i.hide?"แสดง":"ซ่อน",()=>{i.hide=!i.hide;save();render()}),layerIcon(i.lock?"lock":"unlock",i.lock?"ปลดล็อก":"ล็อก",()=>{i.lock=!i.lock;save();render()}));rows.push(r)});
   p.replaceChildren(head,tools,...rows)}
 
 function pagePreview(page){
@@ -512,6 +529,7 @@ function sync(){
       if(ctx){const names=ctx.cols.map(c=>columnOption(c,ctx.rows,ctx.model)),metrics=[...names,...Object.keys(ctx.model.m||{}).map(c=>[c,c+" (Measure)"])];
         L("แกน X",choose(names,s.x,v=>{s.pointFilter=null;s.axisManual=true;re("x",v)}));L("ค่า",choose(metrics,s.y,v=>{changeVisualMetric(s,v,ctx.rows,ctx.model);upd(it);save();sync()}));L("คำนวณ",choose(CV_AGG,s.agg,v=>{setAggregation(s,v,ctx.rows,ctx.model);upd(it);save();sync()}));
         L("แยกตาม",choose([["","ไม่แยก"],...names],s.series||"",v=>re("series",v)));
+        if(typeof BIAdvanced!=="undefined"&&BIAdvanced.has(s.type))p.append(advancedVisualControls(s,ctx.rows,ctx.model,(key,value)=>{if(key==="comboField")s.comboAgg=recommendedAgg(value,ctx.rows,ctx.model,s);re(key,value)}));
         if(!isStack100(s))L("แสดงค่าเป็น",choose(displayModes,displayMode(s),v=>re("displayMode",v)));
       }else p.append(el("span",{textContent:"ไม่พบไฟล์ต้นทาง เลือกตารางใหม่ได้",role:"status"}));
     }
@@ -527,6 +545,10 @@ function sync(){
     L("กราฟต้นทาง",choose(options,source,v=>{const choice=parseSource(v);it.source=choice?.kind==="canvas"?selectedCanvasKpiSource(all,choice.id)||choice:choice;it.accent=sourceAccent(it.source);upd(it);save();sync()}));
     L("ตัวชี้วัด",choose(KPI_TYPES,it.metric,v=>{set("metric",v);sync()}));
     const title=el("input",{type:"text",value:it.title||"",placeholder:"ชื่ออัตโนมัติ"});title.onchange=()=>set("title",title.value);L("ชื่อ KPI",title);
+    p.append(ribbonButton("condition","สีตามเงื่อนไข",()=>customCanvasDialog("สี KPI ตามเงื่อนไข",(body,label)=>{
+      const old=it.colorRule||{},enabled=label("เปิดใช้",el("input",{type:"checkbox",checked:!!old.enabled})),threshold=label("เกณฑ์ (ค่าจริง; 0.15 = 15% สำหรับอัตราส่วน)",el("input",{type:"number",step:"any",value:old.threshold??0})),high=label("สีเมื่อถึงเกณฑ์",el("input",{type:"color",value:old.high||"#07883d"})),low=label("สีเมื่อไม่ถึงเกณฑ์",el("input",{type:"color",value:old.low||"#d64550"}));
+      return ()=>{if(threshold.value===""||!Number.isFinite(Number(threshold.value)))return false;it.colorRule={enabled:enabled.checked,threshold:Number(threshold.value),high:high.value,low:low.value};save();upd(it)}
+    })));
     font();L("สีประจำกล่อง",inp("accent","color"));L("พื้น",inp("back","color"));L("สีข้อความ",inp("color","color"));L("ขนาดตัวเลข",inp("fs","number",{min:12,max:100}));
     const detail=el("input",{type:"checkbox",checked:it.detail!==false});detail.onchange=()=>set("detail",detail.checked);L("รายละเอียด",detail);
   }
@@ -627,6 +649,24 @@ const CV_RIBBON_ICONS={
   fill:'<path d="m5 3 9 9-5 5-7-7 7-7m-4 7h10"/><path class="ci-blue" d="M17 11c0 0-3 4-3 6a3 3 0 0 0 6 0c0-2-3-6-3-6Z"/><path d="M3 21h18"/>',
   layers:'<path class="ci-blue" d="m12 3 10 5-10 5L2 8z"/><path d="m3 12 9 4.5 9-4.5m-18 4 9 4.5 9-4.5"/>',
   play:'<path d="M7 4.5v15l13-7.5Z" fill="currentColor" stroke="none"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  check:'<path d="m4 12 5 5L20 6"/>',
+  alignLeft:'<path d="M4 3v18M7 6h13v4H7zM7 14h8v4H7z"/>',
+  alignCenter:'<path d="M12 3v18M4 6h16v4H4zM7 14h10v4H7z"/>',
+  alignRight:'<path d="M20 3v18M4 6h13v4H4zM9 14h8v4H9z"/>',
+  alignTop:'<path d="M3 4h18M6 7v13h4V7zM14 7v8h4V7z"/>',
+  alignMiddle:'<path d="M3 12h18M6 4v16h4V4zM14 7v10h4V7z"/>',
+  alignBottom:'<path d="M3 20h18M6 4v13h4V4zM14 9v8h4V9z"/>',
+  distributeX:'<path d="M3 3v18M21 3v18M6 7h4v10H6zM14 7h4v10h-4z"/>',
+  distributeY:'<path d="M3 3h18M3 21h18M7 6h10v4H7zM7 14h10v4H7z"/>',
+  guides:'<path d="M12 2v20M2 12h20" stroke-dasharray="3 2"/><rect x="5" y="5" width="14" height="14" rx="1"/>',
+  master:'<rect x="3" y="4" width="18" height="16" rx="2"/><path class="ci-blue" d="M6 7h12M6 17h12M6 10h7v4H6z"/>',
+  notes:'<path d="M5 3h11l3 3v15H5zM8 9h8M8 13h8M8 17h5"/>',
+  condition:'<path d="M4 4h16v16H4zM4 12h16"/><path class="ci-teal" d="m8 8 2 2 3-4"/><path class="ci-amber" d="m8 16 5 0"/>',
+  eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff:'<path d="m3 3 18 18M2 12s4-7 10-7 10 7 10 7a16 16 0 0 1-3 4M8 18a10 10 0 0 1-6-6"/>',
+  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  unlock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
 };
 function ribbonIcon(key){
@@ -758,6 +798,7 @@ function openChartPreview(spec,existing=null,options={}){
     field(cfg,"แกน / หมวดหมู่",select([["","เลือกแกนด้วยตัวเอง"],...names],draft.x,v=>{draft.x=v;draft.axisManual=true;delete draft.pointFilter;draft.bucket="";schedule()}));
     field(cfg,"ค่า",select([...names,...measures],draft.y,v=>{changeVisualMetric(draft,v,ctx.rows,ctx.model);buildVisual();schedule()}));
     const aggregation=select(CV_AGG,draft.agg||"sum",v=>set("agg",v,true));aggregation.disabled=!!ctx.model.m?.[draft.y]&&draft.agg!=="ratio";field(cfg,"คำนวณ",aggregation);
+    if(typeof BIAdvanced!=="undefined"&&BIAdvanced.has(draft.type))cfg.append(advancedVisualControls(draft,ctx.rows,ctx.model,(key,value)=>{if(key==="comboField")draft.comboAgg=recommendedAgg(value,ctx.rows,ctx.model,draft);set(key,value,true)}));
     const rec=el("div",{className:"cv-preview-status",textContent:aggregation.disabled?"เมชเชอร์คำนวณจากสูตร DAX":"แนะนำ: "+metricRecommendation(draft,ctx.rows,ctx.model)+" · เปลี่ยนเองได้"});cfg.append(rec);
     const ratioSlot=el("div");const buildRatio=()=>ratioSlot.replaceChildren(ratioControls(draft,ctx.rows,ctx.model,schedule));buildRatio();cfg.append(ratioSlot);
     const semantic=semanticControls(draft,ctx.rows,ctx.model,()=>{aggregation.value=draft.agg;rec.textContent="แนะนำ: "+metricRecommendation(draft,ctx.rows,ctx.model)+" · เปลี่ยนเองได้";buildRatio();schedule()});cfg.append(semantic);
@@ -816,7 +857,7 @@ function openChartPreview(spec,existing=null,options={}){
    definitions, hidden objects, or raw rows outside a displayed table page. */
 function buildPresentationSnapshot(){
   const all=cv.pages.flatMap(p=>p.items),linked=new Set(all.filter(i=>!i.hide&&i.t==="kpi"&&i.source?.kind==="canvas").map(i=>i.source.id));
-  const fields=["id","t","x","y","w","h","op","text","fs","ff","color","bold","italic","under","strike","align","lh","ls","back","fill","stroke","sw","r","nofill","shape","flip","tfs","tc","accent","valueColor","detail","title"];
+  const fields=["id","t","x","y","w","h","op","text","fs","ff","color","bold","italic","under","strike","align","lh","ls","back","fill","stroke","sw","r","nofill","shape","flip","tfs","tc","accent","valueColor","detail","title","colorRule"];
   const copyVisible=it=>Object.fromEntries(fields.filter(k=>it[k]!==undefined).map(k=>[k,it[k]]));
   const snapChart=(it,index)=>{
     const s=cloneChartConfig(it.spec),ctx=s.src||typeof pageSlicers!=="undefined"?sourceContext(s,index):null,meta=ctx?.model||model,source={type:s.type,chartId:s.chartId,title:s.title||autoName(s),file:sourceName(s),color:s.hex||{green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"]||"#118DFF",metric:metricLabel(s,meta)};
@@ -829,7 +870,7 @@ function buildPresentationSnapshot(){
     if(s.type==="card")return {...source,value:fmtValue(calc(rows,s,undefined,ctx))};
     const plot=displayData(rows,s,ctx);
     if(s.type==="table")return {...source,headers:[s.x,source.metric],table:plot.labels.map((label,i)=>[String(label),fmtValue(plot.sets[0]?.data[i])]),fs:13};
-    source.plot=plot;source.refs=refLines(s,plot.sets,plot.labels);
+    source.plot=typeof BIAdvanced!=="undefined"&&BIAdvanced.has(s.type)?advancedPlot(rows,s,ctx,plot):plot;source.axis=s.x;source.refs=refLines(s,plot.sets,plot.labels);
     // Exact KPI summaries for visible categories, without including raw rows.
     if(linked.has(it.id)&&plot.labels.length<=250&&plot.labels.length>1){
       const partitions=new Map();for(const r of rows){const label=bucket(r[s.x],s);if(!partitions.has(label))partitions.set(label,[]);partitions.get(label).push(r)}
@@ -838,7 +879,7 @@ function buildPresentationSnapshot(){
     }
     return source;
   };
-  const snapshot={version:1,size:[...cv.size],bg:cv.bg,pages:cv.pages.map((page,index)=>({items:page.items.filter(it=>!it.hide).map(it=>{
+  const snapshot={version:1,size:[...cv.size],bg:cv.bg,pages:cv.pages.map((page,index)=>({items:[...(typeof BICanvasTools!=="undefined"?BICanvasTools.masterItems(cv.master,cv.size):[]),...page.items].filter(it=>!it.hide).map(it=>{
     const out=copyVisible(it);
     if(it.t==="slicer"){const state=BISlicer.normalize(it.slicer),ctx=cvSourceContext(state.source,sourceFiles());out.slicer={...state,id:it.id};out.options=ctx?.cols.includes(state.column)?BISlicer.options(ctx.rows,state,day,num):state.mode==="range"?{min:"",max:""}:{values:[]}}
     if(it.t==="connector"){out.path=connectorGeometry(it,page.items,index===cv.cur?liveBounds:itemBounds).d;out.dash=it.dash;out.arrow=it.arrow}
@@ -859,6 +900,7 @@ function buildPresentationSnapshot(){
         const matching=slicers.filter(i=>BISlicer.key(i.slicer.source)===BISlicer.key(ctx.source)&&ctx.cols.includes(i.slicer.column));if(!matching.length)continue;
         if(spec.agg!=="ratio"&&ctx.model.m?.[spec.y])throw Error("กราฟหรือ KPI ที่ใช้ DAX ยังไม่รองรับ Slicer ในลิงก์แชร์ กรุณาใช้คอลัมน์คำนวณหรือถอด Slicer ก่อนแชร์");
         const rows=data(spec,ctx);total+=rows.length;if(total>200000)throw Error("ข้อมูลสำหรับ Slicer ในลิงก์แชร์มีมากเกิน 200,000 แถวรวม กรุณาลดข้อมูลหรือจำนวนกราฟ");
+        if(spec.type==="combo"&&ctx.model.m?.[spec.comboField])throw Error("ค่าเส้น DAX ยังไม่รองรับ Slicer ในลิงก์แชร์");
         const split=!!(spec.series&&ctx.cols.includes(spec.series)&&SPLIT.includes(spec.type)),number=v=>{const n=num(v);return Number.isFinite(n)?n:null};
         const ratio=isRatioMetric(spec,ctx.rows,ctx.model),agg=spec.type==="rawtable"?"count":spec.agg||"sum";
         const project=r=>[
@@ -866,9 +908,10 @@ function buildPresentationSnapshot(){
           spec.type==="rawtable"||spec.type==="card"?null:bucket(r[spec.x],spec),split?cellKey(r[spec.series]):null,
           spec.type==="rawtable"||agg==="count"?null:agg==="ratio"?number(r[spec.ratioMeasure?.numerator]):agg==="countd"?cellKey(r[spec.y]):number(r[spec.y]),
           agg==="ratio"?number(r[spec.ratioMeasure?.denominator]):null,
-          spec.type==="rawtable"?ctx.cols.map(c=>String(r[c]??"")):null
+          spec.type==="rawtable"?ctx.cols.map(c=>String(r[c]??"")):null,
+          ...(spec.type==="combo"?[spec.comboAgg==="countd"?cellKey(r[spec.comboField]):number(r[spec.comboField])]:[])
         ];
-        records.push({id:it.id,kind:it.t,linked:linked.has(it.id),slicerIds:matching.map(i=>i.id),spec:{type:spec.type,agg,sort:spec.sort||"",split,displayMode:spec.displayMode,avg:!!spec.avg,target:spec.target,targetTotal:spec.targetTotal,targetMax:spec.targetMax,ratio,metric:metricLabel(spec,ctx.model),rows:Math.max(1,Math.min(100,spec.rows||25)),page:Math.max(0,spec.page||0)},rows:rows.map(project)});
+        records.push({id:it.id,kind:it.t,linked:linked.has(it.id),slicerIds:matching.map(i=>i.id),spec:{type:spec.type,agg,sort:spec.sort||"",split,displayMode:spec.displayMode,avg:!!spec.avg,target:spec.target,targetTotal:spec.targetTotal,targetMax:spec.targetMax,ratio,metric:metricLabel(spec,ctx.model),...(spec.type==="combo"?{combo:!!spec.comboField,comboAgg:spec.comboAgg||"sum",comboRight:spec.comboRight!==false,comboLabel:spec.comboField||"",comboRatio:isRatioMetric({...spec,y:spec.comboField,agg:spec.comboAgg||"sum"},ctx.rows,ctx.model)}:{}),...(spec.type==="gauge"?{gaugeTarget:Number(spec.gaugeTarget)||0}:{}),rows:Math.max(1,Math.min(100,spec.rows||25)),page:Math.max(0,spec.page||0)},rows:rows.map(project)});
       }
       return records;
     });
@@ -884,6 +927,38 @@ function ribbonMenuPosition(anchor,menu,viewport,margin=8){
   const below=viewport.height-anchor.bottom-margin,above=anchor.top-margin;
   return {left:Math.max(margin,Math.min(anchor.left,viewport.width-margin-width)),
     top:Math.max(margin,Math.min(below>=height||below>=above?anchor.bottom:anchor.top-height,viewport.height-margin-height))};
+}
+function customCanvasDialog(title,build){
+  const dlg=el("dialog",{className:"cv-tool-dialog cv-kpi-picker"}),body=el("div",{className:"cv-tool-fields"}),actions=el("div",{className:"cv-kpi-picker-actions"});dlg.append(el("h3",{textContent:title}),body,actions);
+  const label=(name,node)=>{const l=el("label",{textContent:name});l.append(node);body.append(l);return node};
+  const commit=build(body,label,dlg);actions.append(ribbonButton("close","ปิด",()=>dlg.close()));if(commit)actions.append(ribbonButton("check","บันทึก",()=>{if(commit()!==false)dlg.close()}));V().append(dlg);dlg.addEventListener("close",()=>dlg.remove(),{once:true});dlg.addEventListener("keydown",e=>e.stopPropagation());dlg.showModal();return dlg;
+}
+function editMaster(){
+  customCanvasDialog("ต้นแบบสไลด์ · ทุกหน้า",(body,label,dlg)=>{
+    const prior=cv.master||{},header=label("หัวกระดาษ",el("input",{value:prior.header||"",maxLength:150})),footer=label("ท้ายกระดาษ",el("input",{value:prior.footer||"",maxLength:150})),color=label("สีข้อความ",el("input",{type:"color",value:prior.color||"#334155"})),font=el("select"),bg=label("พื้นหลังกระดาษทุกหน้า",el("input",{type:"color",value:cv.bg}));
+    font.append(...CV_FONTS.map(v=>el("option",{value:v,textContent:v})));font.value=prior.font||"Sarabun";label("ฟอนต์ต้นแบบ",font);
+    let logo=prior.logo||"",logoRatio=prior.logoRatio||2.52;const status=el("span",{role:"status",textContent:logo?"มีโลโก้แล้ว":"ยังไม่มีโลโก้"}),file=label("โลโก้ (PNG / JPEG / WebP)",el("input",{type:"file",accept:"image/png,image/jpeg,image/webp"}));
+    let pending=false;file.onchange=()=>{const f=file.files[0];if(!f)return;if(f.size>2*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type)){status.textContent="เลือกภาพไม่เกิน 2 MB";return}pending=true;const reader=new FileReader();reader.onerror=()=>{pending=false;status.textContent="อ่านรูปไม่ได้"};reader.onload=()=>{const im=new Image();im.onerror=()=>{pending=false;status.textContent="เปิดรูปไม่ได้"};im.onload=()=>{logo=reader.result;logoRatio=im.width/Math.max(1,im.height);pending=false;status.textContent="เลือกรูปแล้ว"};im.src=reader.result};reader.readAsDataURL(f)};
+    body.append(status,ribbonButton("trash","ลบโลโก้",()=>{logo="";file.value="";status.textContent="ยังไม่มีโลโก้"}),el("small",{textContent:"หัว/ท้ายและโลโก้ใช้ร่วมกันทุกสไลด์ ไม่เปลี่ยนตำแหน่งวัตถุเดิม"}));
+    return ()=>{if(pending)return false;cv.master={header:header.value,footer:footer.value,color:color.value,font:font.value,logo,logoRatio};cv.bg=bg.value;save();render()};
+  });
+}
+function newDashboardTemplate(kind){
+  const src=selectedTable(),ctx=cvSourceContext(src,sourceFiles());if(!ctx?.rows.length)return alert("เลือกไฟล์หรือตารางก่อน");
+  const [W,H]=cv.size,m=Math.round(Math.min(W,H)*.045),w=W-2*m,base=cvDefaults(ctx.rows,ctx.model,"bar");if(!base.x||!base.y)return alert("ตารางนี้ยังไม่มีแกนและค่าที่เหมาะสม");
+  const title={sales:"ภาพรวมยอดขาย",finance:"ภาพรวมการเงิน",logistics:"ภาพรวมโลจิสติกส์"}[kind],page={items:[]},items=page.items,head=Math.max(60,H*.12),kh=Math.max(60,H*.16),chartY=head+kh+2*m,chartH=H-chartY-m*2;
+  const addChart=(type,x,y,w,h)=>{const spec={...base,chartId:newChartId(),src:{...src},type,title:"",series:"",canvasFilters:{search:"",fields:[]}};const i={id:uid(),t:"chart",spec,x,y,w,h};items.push(i);return i};
+  items.push({id:uid(),t:"text",text:title,x:m,y:m,w,h:head-m,fs:Math.max(20,Math.min(36,W/28)),color:"#252423",bold:true,ff:"Sarabun"});
+  const a=addChart("bar",m,chartY,(w-m)/2,chartH),b=addChart(kind==="logistics"?"hbar":kind==="finance"?"waterfall":"line",m+(w+m)/2,chartY,(w-m)/2,chartH);
+  for(const [index,metric] of ["aggregate","min","max"].entries())items.push({id:uid(),t:"kpi",source:{kind:"canvas",id:a.id,chartId:a.spec.chartId},metric,x:m+index*(w+m)/3,y:head+m,w:(w-2*m)/3,h:kh,accent:["#118dff","#e66c37","#01a794"][index],back:"#fff",color:"#252423",fs:24,detail:true});
+  cv.pages.push(page);go(cv.pages.length-1);
+}
+function openPresenterNotes(){
+  const page=cv.pages[cv.cur];customCanvasDialog(P?"มุมมองผู้นำเสนอ":"โน้ตสำหรับผู้นำเสนอ",(body,label)=>{
+    const notes=label("โน้ตหน้านี้ (ไม่รวมในลิงก์แชร์)",el("textarea",{value:page.notes||"",rows:5,maxLength:8000,readOnly:P}));
+    if(P){const clock=el("p"),tick=()=>{const elapsed=Math.floor((Date.now()-presentStarted)/1000);clock.textContent="เวลานำเสนอ "+Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0")};tick();const interval=setInterval(tick,1000);body.closest("dialog").addEventListener("close",()=>clearInterval(interval),{once:true});body.append(clock,el("strong",{textContent:"หน้าถัดไป"}));if(cv.pages[cv.cur+1])body.append(pagePreview(cv.pages[cv.cur+1]));else body.append(el("p",{textContent:"หน้าสุดท้าย"}));return null}
+    return ()=>{page.notes=notes.value;save()};
+  });
 }
 function ui(){
   const v=V(),ribbon=el("div",{id:"cvribbon"}),tabs=el("div",{className:"cvtabs"}),body=el("div",{id:"cv-ribbon-body",className:"cvbody"}),panels={};
@@ -922,7 +997,7 @@ function ui(){
   redoButton=ribbonButton("redo","ทำซ้ำ",()=>historyStep(true));redoButton.title="Redo (Ctrl+Y / Ctrl+Shift+Z)";
   group(home,"ประวัติ",undoButton,redoButton);updateHistoryButtons();
   group(home,"คลิปบอร์ด",ribbonButton("paste","วาง",paste),ribbonButton("copy","คัดลอก",copy),ribbonButton("duplicate","ทำสำเนาวัตถุ",dup),ribbonButton("trash","ลบ",del,"dng"));
-  groupButton=ribbonButton("group","รวมกลุ่ม",()=>grp(true));groupButton.title="รวมกลุ่ม (Ctrl+G)";ungroupButton=ribbonButton("ungroup","แยกกลุ่ม",()=>grp(false));ungroupButton.title="แยกกลุ่ม (Ctrl+Shift+G)";movePageButton=ribbonButton("movePage","ย้ายไปหน้า",openMovePage);group(home,"จัดวัตถุ",groupButton,ungroupButton,movePageButton);updateArrangeButtons();
+  groupButton=ribbonButton("group","รวมกลุ่ม",()=>grp(true));groupButton.title="รวมกลุ่ม (Ctrl+G)";ungroupButton=ribbonButton("ungroup","แยกกลุ่ม",()=>grp(false));ungroupButton.title="แยกกลุ่ม (Ctrl+Shift+G)";movePageButton=ribbonButton("movePage","ย้ายไปหน้า",openMovePage);group(home,"จัดวัตถุ",groupButton,ungroupButton,movePageButton,drop("จัดแนว",arrangeChoices.map(([v,t,i])=>[t,()=>arrangeSelection(v),i]),"","alignLeft"));updateArrangeButtons();
   group(home,"หน้า",ribbonButton("page","หน้าใหม่",()=>{cv.pages.push({items:[]});go(cv.pages.length-1)}),
     ribbonButton("pageCopy","ทำสำเนาหน้า",()=>{cv.pages.splice(cv.cur+1,0,{items:clonePageItems(pg())});go(cv.cur+1)}),
     ribbonButton("trash","ลบหน้า",()=>{if(cv.pages.length>1&&confirm("ลบหน้านี้?")){cv.pages.splice(cv.cur,1);go(Math.min(cv.cur,cv.pages.length-1))}},"dng"));
@@ -958,16 +1033,19 @@ function ui(){
   const bg=el("input",{id:"cvbg",type:"color",ariaLabel:"สีพื้นหลังหน้า"});bg.oninput=()=>{cv.bg=bg.value;save();fit();syncPages()};
   const colorControl=el("label",{className:"cv-icon-color"});colorControl.append(ribbonIcon("fill"),el("span",{textContent:"สีพื้นหลัง"}),bg);
   group(des,"ขนาดหน้า",ribbonSelect(sz,"size"));group(des,"สีพื้นหลัง",colorControl);
-  group(view,"เลเยอร์",ribbonButton("layers","หน้าต่างเลเยอร์",()=>{LY=!LY;layers()}));
+  group(des,"ต้นแบบ",ribbonButton("master","ต้นแบบสไลด์",editMaster),drop("เทมเพลต",[["ยอดขาย",()=>newDashboardTemplate("sales"),"chart"],["การเงิน",()=>newDashboardTemplate("finance"),"trend"],["โลจิสติกส์",()=>newDashboardTemplate("logistics"),"connector"]],"","master"));
+  const guide=ribbonButton("guides","เส้นไกด์",()=>{smartGuides=!smartGuides;guide.setAttribute("aria-pressed",String(smartGuides));clearSmartGuides()});guide.setAttribute("aria-pressed",String(smartGuides));guide.title="เส้นไกด์อัจฉริยะ · กด Alt ขณะลากเพื่อข้ามการดูดตำแหน่ง";
+  group(view,"จัดวาง",ribbonButton("layers","หน้าต่างเลเยอร์",()=>{LY=!LY;layers()}),guide);
+  group(view,"โน้ต",ribbonButton("notes","โน้ตผู้นำเสนอ",openPresenterNotes));
   group(view,"นำเสนอ",ribbonButton("play","พรีเซนต์",()=>present(true),"cv-present-button"));
   ribbon.append(controls,tabBar,body,props);
-  ins.addEventListener("scroll",closeRibbonMenus,{passive:true});
+  ins.addEventListener("scroll",closeRibbonMenus,{passive:true});for(const panel of [home,des,view])panel.addEventListener("scroll",closeRibbonMenus,{passive:true});
 
   const nav=el("div",{id:"cvnav"}),navTools=el("div",{id:"cvnav-tools",hidden:true});
   const fold=btn("แสดงเครื่องมือ ▾",()=>setCanvasPresentTools(navTools.hidden));fold.id="cvnav-fold";fold.setAttribute("aria-controls","cvnav-tools");fold.setAttribute("aria-expanded","false");
   navTools.append(btn("‹",()=>cv.cur>0&&go(cv.cur-1)),el("span",{id:"cvpn"}),btn("›",()=>cv.cur<cv.pages.length-1&&go(cv.cur+1)),
     Object.assign(btn("ล้างตัวกรองจากการคลิก",()=>{for(const i of pg())if(i.t==="chart")delete i.spec.pointFilter;save();render()}),{id:"cvclr"}));
-  navTools.append(ribbonButton("slicer","ตัวกรองบนหน้า",openCanvasSlicerPanel),ribbonButton("clearSlicer","ล้าง Slicer",clearCanvasSlicers));const inkTools=el("div");navTools.append(inkTools);canvasInk?.reset();canvasInk=window.createPresentationInk({stage,key:()=>cv.cur,controls:inkTools});
+  navTools.append(ribbonButton("notes","มุมมองผู้นำเสนอ",openPresenterNotes),ribbonButton("slicer","ตัวกรองบนหน้า",openCanvasSlicerPanel),ribbonButton("clearSlicer","ล้าง Slicer",clearCanvasSlicers));const inkTools=el("div");navTools.append(inkTools);canvasInk?.reset();canvasInk=window.createPresentationInk({stage,key:()=>cv.cur,controls:inkTools});
   nav.append(fold,btn("✕ ออก",()=>present(false)),navTools);
   const w=el("div",{id:"cvwrap"}),z=el("div",{id:"cvsizer"}),st=el("div",{id:"cvstage"});V().querySelector("#cvlayers")?.remove();document.body.append(...($("cvlayers")?[]:[el("aside",{id:"cvlayers",hidden:true})]));st.onpointerdown=startMarquee;
   w.oncontextmenu=e=>{if(P||panMode&&matchMedia("(max-width: 1000px)").matches)return;e.preventDefault();pick(null);menu(e.clientX,e.clientY,false)};z.append(st);w.append(z);
@@ -980,7 +1058,7 @@ function ui(){
   railObserver?.disconnect();railObserver=new ResizeObserver(()=>{v.style.setProperty("--cv-ribbon-height",ribbon.offsetHeight+"px");if(!v.hidden&&stage())fit()});railObserver.observe(ribbon);
 }
 function setCanvasPresentTools(expanded){const tools=$("cvnav-tools"),fold=$("cvnav-fold");if(!tools||!fold)return;tools.hidden=!expanded;fold.setAttribute("aria-expanded",String(expanded));fold.textContent=expanded?"พับเครื่องมือ ▴":"แสดงเครื่องมือ ▾"}
-async function present(b){closeMenu();P=b;V().classList.toggle("cvp",b);S=null;M.clear();setCanvasPresentTools(false);if(!b)canvasInk?.detach();
+async function present(b){closeMenu();if(b&&!P)presentStarted=Date.now();P=b;V().classList.toggle("cvp",b);S=null;M.clear();setCanvasPresentTools(false);if(!b)canvasInk?.detach();
   if(b){try{await V().requestFullscreen()}catch{}}else if(document.fullscreenElement===V())document.exitFullscreen().catch(()=>{});
   render();requestAnimationFrame(fit)}
 const _sync=sync;sync=function(){_sync();const n=$("cvpn");if(n)n.textContent=`${cv.cur+1} / ${cv.pages.length}`};
