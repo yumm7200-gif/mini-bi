@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Mini BI — ดูงานนำเสนอ</title>
+<link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/css/share-view.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script><script defer src="/js/share-view.js"></script>
+</head>
+<body>
+<header class="sv-header"><div class="sv-brand"><span class="sv-logo" aria-hidden="true"></span><strong>Mini BI</strong></div><div class="sv-theme" role="group" aria-label="ธีม"><button type="button" data-theme-choice="auto">Auto</button><button type="button" data-theme-choice="light">สว่าง</button><button type="button" data-theme-choice="dark">มืด</button></div></header>
+<main id="sv-gate" class="sv-gate" aria-live="polite">
+  <section class="sv-gate-card" id="sv-gate-card">
+    <div class="sv-lock"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></div>
+    <h1 id="sv-gate-title">กำลังตรวจสอบลิงก์</h1><p id="sv-gate-description">กรุณารอสักครู่</p>
+    <form id="sv-password-form" hidden><label for="sv-password">รหัสผ่าน</label><div class="sv-password-row"><input id="sv-password" type="password" autocomplete="current-password" required maxlength="128" placeholder="กรอกรหัสผ่าน"><button id="sv-show-password" type="button">แสดง</button></div><button class="sv-primary" id="sv-unlock" type="submit">เปิดงานนำเสนอ</button><p id="sv-password-status" role="alert"></p></form>
+    <button type="button" id="sv-retry" hidden>ลองอีกครั้ง</button>
+  </section>
+</main>
+<main id="sv-view" class="sv-view" hidden>
+  <div class="sv-toolbar">
+    <div class="sv-title"><h1 id="sv-title"></h1><span id="sv-expiry"></span></div>
+    <div class="sv-tools">
+      <label>กราฟ <select id="sv-chart-select"></select></label><label>หมวดหมู่ <select id="sv-category-select"></select></label>
+      <button id="sv-clear" type="button">ล้างตัวกรองกราฟนี้</button><button id="sv-full" type="button">เต็มจอ</button>
+    </div>
+  </div>
+  <div id="sv-filter-state" class="sv-status" role="status">ดูอย่างเดียว · เลือกหมวดหมู่หรือคลิกจุดกราฟเพื่อกรองเฉพาะกราฟนั้น</div>
+  <section id="sv-workspace" class="sv-workspace" aria-label="สไลด์นำเสนอ"><div id="sv-sizer"><div id="sv-stage"></div></div></section>
+  <nav class="sv-navigation" aria-label="หน้ากระดาษ"><button type="button" id="sv-prev" aria-label="หน้าก่อนหน้า">‹</button><select id="sv-pages" aria-label="เลือกหน้า"></select><button type="button" id="sv-next" aria-label="หน้าถัดไป">›</button></nav>
+</main>
+</body></html>

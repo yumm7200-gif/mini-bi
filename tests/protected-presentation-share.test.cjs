@@ -1,0 +1,45 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),Module=require('node:module');
+const {setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,metadata,active,failedAttempt}=require('../api/shares.js');
+const src=fs.readFileSync('api/shares.js','utf8'),server=fs.readFileSync('api/server.js','utf8');
+const snapshot={version:1,size:[1280,720],bg:'#fff',pages:[{items:[{t:'text',id:'hello',text:'Private presentation'}]}]};
+const owner='owner1',records=new Map(),calls=[],routes=new Map();
+let now=Date.now();
+const safeMeta=r=>({id:r.id,title:r.title,created_at:r.created_at,requires_password:r.requires_password,expires_at:r.expires_at,revoked_at:r.revoked_at});
+const db={query:async(q,args=[])=>{
+  calls.push({q,args});const row=records.get(args[0]);
+  if(q.startsWith('SELECT 1 FROM app.presentation_shares')||/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(q))return {rows:[]};
+  if(q.startsWith('SELECT count'))return {rows:[{n:0}]};
+  if(q.startsWith('INSERT INTO')){const [id,owner_id,title,serialized,requires_password,password_salt,password_hash,secs]=args,r={id,owner_id,title,snapshot:JSON.parse(serialized),requires_password,password_salt,password_hash,created_at:new Date(now),expires_at:secs===null?null:new Date(now+secs*1000),revoked_at:null,failed_attempts:0,attempt_started_at:null,locked_until:null};records.set(id,r);return {rows:[safeMeta(r)]}}
+  if(q.includes('WHERE owner_id=$1 ORDER BY'))return {rows:[...records.values()].filter(r=>r.owner_id===args[0]).map(safeMeta)};
+  if(q.startsWith('UPDATE')&&q.includes('revoked_at=COALESCE')){const r=records.get(args[1]);if(!r||r.owner_id!==args[0])return {rows:[]};r.revoked_at=new Date(now);r.snapshot=r.password_salt=r.password_hash=null;return {rows:[safeMeta(r)]}}
+  if(q.startsWith('SELECT snapshot'))return {rows:row&&active(row,now)?[{snapshot:row.snapshot}]:[]};
+  if(q.includes('FOR UPDATE'))return {rows:row?[{...safeMeta(row),password_hash:row.password_hash,password_salt:row.password_salt,failed_attempts:row.failed_attempts,attempt_started_at:row.attempt_started_at,locked_until:row.locked_until,db_now:new Date(now)}]:[]};
+  if(q.includes('clock_timestamp() AS db_now'))return {rows:row?[{...safeMeta(row),db_now:new Date(now)}]:[]};
+  if(q.includes('failed_attempts=$2')){Object.assign(row,{failed_attempts:args[1],attempt_started_at:args[2],locked_until:args[3]});return {rows:[]}}
+  if(q.includes('failed_attempts=0')){Object.assign(row,{failed_attempts:0,attempt_started_at:null,locked_until:null});return {rows:[]}}
+  throw Error(q)
+},connect:async()=>({query:db.query,release(){}})};
+const app={use(p,f){routes.set('guard '+p,f)},get(p,...f){routes.set('GET '+p,f.at(-1))},post(p,...f){routes.set('POST '+p,f.at(-1))},delete(p,...f){routes.set('DELETE '+p,f.at(-1))}};
+const guard=()=>{};
+const original=Module._load;Module._load=function(name,...args){if(name==='express')return {json:()=>()=>{}};return original.call(this,name,...args)};try{setupShares(app,db,guard)}finally{Module._load=original}
+async function invoke(method,route,{id,body,userId=owner}={}){const out={code:200,headers:{},body:null},res={set(k,v){out.headers[k]=v;return this},status(c){out.code=c;return this},json(b){out.body=b;return this}};await routes.get(method+' '+route)({params:{id},body,userId},res,e=>{throw e});return out}
+(async()=>{
+  assert.deepEqual(Object.keys(DURATIONS),['5m','10m','15m','30m','1h','5h','1d','3d','7d','15d','never']);assert.equal(DURATIONS['15d'],1296000);assert.equal(DURATIONS.never,null);
+  assert(validSnapshot(snapshot));assert(!validSnapshot({version:1,pages:[],size:[1280,720]}));assert(!validPassword('short'));
+  assert.equal(routes.get('guard /api/shares'),guard);assert(server.includes('projects|auth|shares?'));
+  const secret='Shared-secret-123',create=await invoke('POST','/api/shares',{body:{title:'Confidential slide title',duration:'5m',requiresPassword:true,password:secret,snapshot}});
+  assert.equal(create.code,201);const id=create.body.id,r=records.get(id);assert.equal(id.length,48);assert.equal(r.password_salt.length,32);assert.equal(r.password_hash.length,128);assert(!JSON.stringify(r).includes(secret));assert.equal(new Date(create.body.expiresAt).getTime()-now,300000);
+  const meta=await invoke('GET','/api/share/:id',{id});assert.equal(meta.code,200);assert.equal(meta.body.requiresPassword,true);assert.equal(meta.body.title,undefined);assert(!('snapshot' in meta.body));assert(!('password_hash' in meta.body));assert.equal(meta.headers['Cache-Control'],'no-store, private');
+  const ownerList=await invoke('GET','/api/shares',{userId:'someone_else'});assert.equal(ownerList.body.shares.length,0);
+  const forbidden=await invoke('DELETE','/api/shares/:id',{id,userId:'someone_else'});assert.equal(forbidden.code,410);assert(!r.revoked_at);
+  for(let i=0;i<5;i++){const n=calls.length,fail=await invoke('POST','/api/share/:id/open',{id,body:{password:'Wrong-password'}});assert.equal(fail.code,i<4?401:429);assert(!calls.slice(n).some(c=>c.q.startsWith('SELECT snapshot')));assert(!('snapshot' in fail.body))}
+  const locked=await invoke('POST','/api/share/:id/open',{id,body:{password:secret}});assert.equal(locked.code,429);
+  now+=600001; // The original 5-minute link must still expire during the lock.
+  const expired=await invoke('POST','/api/share/:id/open',{id,body:{password:secret}});assert.equal(expired.code,410);assert(!('snapshot' in expired.body));
+  const infinite=await invoke('POST','/api/shares',{body:{title:'Open until revoked',duration:'never',requiresPassword:true,password:secret,snapshot}});const id2=infinite.body.id;assert.equal(infinite.body.expiresAt,null);assert.notEqual(records.get(id2).password_salt,r.password_salt);
+  const missing=await invoke('POST','/api/share/:id/open',{id:id2,body:{}});assert.equal(missing.code,401);
+  const success=await invoke('POST','/api/share/:id/open',{id:id2,body:{password:secret}});assert.equal(success.code,200);assert.deepEqual(success.body.snapshot,snapshot);assert(!('password_hash' in success.body));assert.equal(records.get(id2).failed_attempts,0);
+  const revoke=await invoke('DELETE','/api/shares/:id',{id:id2});assert.equal(revoke.code,200);assert.equal(records.get(id2).snapshot,null);assert.equal((await invoke('POST','/api/share/:id/open',{id:id2,body:{password:secret}})).code,410);
+  const publicLink=await invoke('POST','/api/shares',{body:{title:'Public',duration:'15d',requiresPassword:false,snapshot}});assert.equal(records.get(publicLink.body.id).password_hash,null);assert.equal((await invoke('POST','/api/share/:id/open',{id:publicLink.body.id,body:{}})).code,200);
+  console.log('PASS: exact expiry choices, salted scrypt, metadata without protected title/snapshot, five-attempt lock, expiry during lock, owner-only revoke, public viewer');
+})().catch(e=>{console.error(e);process.exitCode=1});

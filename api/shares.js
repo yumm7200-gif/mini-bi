@@ -1,0 +1,89 @@
+/* Public read-only presentation links. All credentials and snapshots remain
+   server-side until a currently valid link has been opened successfully. */
+const crypto = require("node:crypto");
+const { promisify } = require("node:util");
+const scrypt = promisify(crypto.scrypt);
+const DURATIONS = Object.freeze({"5m":300,"10m":600,"15m":900,"30m":1800,"1h":3600,"5h":18000,"1d":86400,"3d":259200,"7d":604800,"15d":1296000,"never":null});
+const WINDOW_MS = 10*60*1000, MAX_FAILURES = 5;
+const ID = /^[a-f0-9]{48}$/;
+const validPassword = p => typeof p === "string" && p.length >= 6 && Buffer.byteLength(p,"utf8") <= 256;
+const derive = (p,salt) => scrypt(p,Buffer.from(salt,"hex"),64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
+async function hashPassword(p){const salt=crypto.randomBytes(16).toString("hex");return {salt,hash:(await derive(p,salt)).toString("hex")}}
+async function passwordMatches(p,salt,hash){if(!validPassword(p)||!/^[a-f0-9]{32}$/.test(salt||"")||!/^[a-f0-9]{128}$/.test(hash||""))return false;return crypto.timingSafeEqual(await derive(p,salt),Buffer.from(hash,"hex"))}
+const allowedTypes = new Set(["chart","kpi","text","rect","ellipse","poly","line","arrow","connector","image"]);
+function validSnapshot(v){
+  if(v?.version!==1||!Array.isArray(v.size)||v.size.length!==2||!v.size.every(n=>Number.isFinite(n)&&n>=1&&n<=10000)||!Array.isArray(v.pages)||!v.pages.length||v.pages.length>100)return false;
+  let count=0;for(const page of v.pages){if(!Array.isArray(page?.items))return false;for(const item of page.items){if(!item||!allowedTypes.has(item.t)||typeof item.id!=="string"||item.id.length>100||++count>3000)return false;}}
+  return true;
+}
+function active(row,now=Date.now()){return !!row&&!row.revoked_at&&(!row.expires_at||new Date(row.expires_at).getTime()>now)}
+function metadata(row){return {id:row.id,title:row.title,requiresPassword:row.requires_password,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at}}
+function failedAttempt(row,now){const old=row.attempt_started_at?new Date(row.attempt_started_at).getTime():0,start=old&&now-old<WINDOW_MS?old:now,count=start===old?Number(row.failed_attempts||0)+1:1;return {start:new Date(start),count,lockedUntil:count>=MAX_FAILURES?new Date(now+WINDOW_MS):null}}
+function setupShares(app,db,guard){
+  let ready;
+  // The production runtime role has DML privileges only. The additive schema
+  // migration in share-schema.sql runs once as the database owner.
+  const ensure=()=>ready||=(db.query("SELECT 1 FROM app.presentation_shares LIMIT 0").catch(e=>{ready=null;throw e}));
+  const route=f=>async(req,res,next)=>{res.set("Cache-Control","no-store, private");try{await ensure();await f(req,res)}catch(e){next(e)}};
+  const unavailable=res=>res.status(410).json({message:"ลิงก์หมดอายุ ถูกปิด หรือไม่พบลิงก์"});
+  const limited=(res,until,now)=>res.set("Retry-After",String(Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000)))).status(429).json({message:"กรอกรหัสผิดหลายครั้ง กรุณารอ 10 นาที",retryAfter:Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000))});
+  const columns="id,title,requires_password,created_at,expires_at,revoked_at";
+  const express=require("express");
+  app.use("/api/shares",guard);
+  app.get("/api/shares",route(async(req,res)=>{
+    const {rows}=await db.query(`SELECT ${columns} FROM app.presentation_shares WHERE owner_id=$1 ORDER BY (revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())) DESC,created_at DESC LIMIT 100`,[String(req.userId)]);
+    res.json({shares:rows.map(metadata)});
+  }));
+  app.post("/api/shares",express.json({limit:"8mb"}),route(async(req,res)=>{
+    const b=req.body||{},title=typeof b.title==="string"?b.title.trim().slice(0,160):"";
+    if(!title||!Object.hasOwn(DURATIONS,b.duration)||typeof b.requiresPassword!=="boolean"||!validSnapshot(b.snapshot)||b.requiresPassword&&!validPassword(b.password))return res.status(400).json({message:"ชื่อ อายุลิงก์ รหัสผ่าน หรือข้อมูลพรีเซนต์ไม่ถูกต้อง"});
+    const credentials=b.requiresPassword?await hashPassword(b.password):{salt:null,hash:null};
+    const id=crypto.randomBytes(24).toString("hex"),seconds=DURATIONS[b.duration];
+    const client=await db.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["mini-bi-shares:"+String(req.userId)]);
+      const count=await client.query("SELECT count(*)::int AS n FROM app.presentation_shares WHERE owner_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",[String(req.userId)]);
+      if(count.rows[0].n>=50){await client.query("ROLLBACK");return res.status(400).json({message:"มีลิงก์ที่เปิดใช้งานอยู่ 50 ลิงก์ กรุณาปิดลิงก์เก่าก่อน"})}
+      const {rows:[row]}=await client.query(`INSERT INTO app.presentation_shares(id,owner_id,title,snapshot,requires_password,password_salt,password_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::integer IS NULL THEN NULL ELSE now()+make_interval(secs=>$8::integer) END) RETURNING ${columns}`,[id,String(req.userId),title,JSON.stringify(b.snapshot),b.requiresPassword,credentials.salt,credentials.hash,seconds]);
+      await client.query("COMMIT");res.status(201).json(metadata(row));
+    }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }));
+  app.delete("/api/shares/:id",route(async(req,res)=>{
+    if(!ID.test(req.params.id))return unavailable(res);
+    const {rows:[row]}=await db.query(`UPDATE app.presentation_shares SET revoked_at=COALESCE(revoked_at,now()),snapshot=NULL,password_salt=NULL,password_hash=NULL WHERE owner_id=$1 AND id=$2 RETURNING ${columns}`,[String(req.userId),req.params.id]);
+    row?res.json(metadata(row)):unavailable(res);
+  }));
+  // Public metadata never includes a snapshot, salt, hash, owner, or attempt details.
+  app.get("/api/share/:id",route(async(req,res)=>{
+    if(!ID.test(req.params.id))return unavailable(res);
+    const {rows:[row]}=await db.query(`SELECT ${columns},clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1`,[req.params.id]);
+    if(!active(row,row?new Date(row.db_now).getTime():Date.now()))return unavailable(res);
+    const publicInfo=metadata(row);if(row.requires_password)delete publicInfo.title;res.json(publicInfo);
+  }));
+  app.post("/api/share/:id/open",express.json({limit:"2kb"}),route(async(req,res)=>{
+    if(!ID.test(req.params.id))return unavailable(res);
+    const client=await db.connect();
+    try{
+      await client.query("BEGIN");
+      // Row lock makes the failure cap atomic across concurrent API instances.
+      const {rows:[row]}=await client.query(`SELECT ${columns},password_salt,password_hash,failed_attempts,attempt_started_at,locked_until,clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1 FOR UPDATE`,[req.params.id]);
+      const now=row?new Date(row.db_now).getTime():Date.now();
+      if(!active(row,now)){await client.query("ROLLBACK");return unavailable(res)}
+      if(row.requires_password){
+        if(row.locked_until&&new Date(row.locked_until).getTime()>now){await client.query("ROLLBACK");return limited(res,row.locked_until,now)}
+        if(!await passwordMatches(req.body?.password,row.password_salt,row.password_hash)){
+          const f=failedAttempt(row,now);await client.query("UPDATE app.presentation_shares SET failed_attempts=$2,attempt_started_at=$3,locked_until=$4 WHERE id=$1",[row.id,f.count,f.start,f.lockedUntil]);await client.query("COMMIT");
+          if(f.lockedUntil)return limited(res,f.lockedUntil,now);
+          return res.status(401).json({message:"รหัสผ่านไม่ถูกต้อง",attemptsRemaining:MAX_FAILURES-f.count});
+        }
+        await client.query("UPDATE app.presentation_shares SET failed_attempts=0,attempt_started_at=NULL,locked_until=NULL WHERE id=$1",[row.id]);
+      }
+      // Snapshot selected only after verified password and fresh expiry check.
+      const {rows:[data]}=await client.query("SELECT snapshot FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[row.id]);
+      await client.query("COMMIT");if(!data?.snapshot)return unavailable(res);
+      res.json({...metadata(row),snapshot:data.snapshot});
+    }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }));
+}
+module.exports={setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};

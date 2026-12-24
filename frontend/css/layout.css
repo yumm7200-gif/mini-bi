@@ -499,3 +499,26 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
   #cvribbon .cv-icon-select>select{max-width:100%}
   #cvribbon #cvprops label>select,#cvribbon #cvprops label>input:not([type=checkbox]):not([type=range]):not([type=color]),#cvribbon #cvprops>button{height:44px;min-height:44px}
 }
+
+/* Share modal, with consistent controls and accessible theme colors. */
+.share-dialog{width:min(650px,calc(100vw - 28px));max-height:90dvh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:22px;box-shadow:0 14px 55px #0004}
+.share-dialog::backdrop{background:#10182790}
+.share-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.share-dialog h2{font-size:20px;margin:0}.share-dialog h3{font-size:15px;margin:20px 0 8px}
+.share-dialog form{display:flex;flex-direction:column;gap:12px}
+.share-dialog form>label,.share-password label{display:flex;flex-direction:column;gap:5px;font-weight:600}
+.share-dialog input:not([type=checkbox]),.share-dialog select{width:100%;min-width:0;box-sizing:border-box;min-height:42px;border-radius:7px;color:var(--ink);background:var(--card);border:1px solid var(--line);padding:8px 10px}
+.share-dialog .share-check{display:flex;flex-direction:row;align-items:center;gap:8px;min-height:38px}
+.share-check input{width:18px;height:18px;accent-color:var(--accent)}
+.share-caption,.share-dialog small{color:var(--mute);font-size:13px;line-height:1.5}
+.share-password-row,.share-result{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.share-password-row input,.share-result input{flex:1;min-width:130px}
+.share-dialog button,.share-dialog a{min-height:38px;box-sizing:border-box;padding:8px 12px;border-radius:7px}
+.share-dialog .share-primary{background:var(--color-brand,#136bc0);color:#fff;border-color:transparent;font-weight:650}
+.share-dialog .share-danger{color:var(--color-danger,#b91c1c)}
+.share-dialog .share-list{display:grid;gap:8px}
+.share-dialog .share-list-item{padding:10px;border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.share-list-info{display:flex;flex-direction:column;flex:1;min-width:160px;overflow-wrap:anywhere}
+.share-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.share-dialog [hidden]{display:none!important}
+.share-dialog .share-status{color:var(--ink);min-height:20px;overflow-wrap:anywhere}
