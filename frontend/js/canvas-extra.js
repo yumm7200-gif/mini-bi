@@ -25,7 +25,7 @@ function cvSourceContext(src,files){
   const f=files.find(f=>f.name===src.file),rows=src.table?f?.model?.t?.[src.table]:f?.rows;
   if(!Array.isArray(rows))return null;
   const meta=src.table?{}:f.model||{};
-  return {rows,cols:schemaColumns(rows),model:{m:{},...meta},search:src.report&&f.filterScope!=="visual"?f.search||"":"",dedupe:!!(src.report&&f.dedupe),filters:src.report&&f.filterScope!=="visual"?f.filters||{}:{}};
+  return {source:{file:src.file,table:src.table||""},rows,cols:schemaColumns(rows),model:{m:{},...meta},search:src.report&&f.filterScope!=="visual"?f.search||"":"",dedupe:!!(src.report&&f.dedupe),filters:src.report&&f.filterScope!=="visual"?f.filters||{}:{}};
 }
 async function cvImportFiles(files){
   // Import directly into the existing file store, without switching the active Report.
@@ -74,6 +74,7 @@ async function cvDraw(it,host,sourceCtx){
   host.replaceChildren();
   if(!src){host.textContent="ไม่พบตารางต้นทาง (ไฟล์อาจถูกลบจากรายการ)";return null}
   const names=ctx.cols;
+  if(!src.rows.length&&s.type!=="card"){host.textContent="ไม่พบข้อมูลหลังกรอง";return null}
   if(s.type==="rawtable"){
     const size=s.rows||25,last=Math.max(0,Math.ceil(src.rows.length/size)-1),from=Math.min(s.page||0,last)*size,
       t=el("table"),w=el("div"),row=(a,tag)=>{const tr=el("tr");a.forEach(v=>tr.append(el(tag,{textContent:v})));return tr};

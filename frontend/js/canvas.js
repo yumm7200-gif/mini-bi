@@ -32,7 +32,11 @@ window.canvasCloudState=()=>({boardMode,lastFile:current,route:window.getRoute?.
 window.restoreCanvasBoardMode=mode=>{if(mode==="shared"||mode==="file")boardMode=mode};
 window.cdel=n=>{if(n===name){name="";dirty=false;clearTimeout(T)}cvFiles=cvFiles.filter(f=>f.name!==n);return cdb("readwrite",o=>o.delete(n)).catch(()=>{})};
 const sourceFiles=()=>current?[cvActiveFile(),...cvFiles.filter(f=>f.name!==current)]:cvFiles;
-const sourceContext=s=>s?.src?cvSourceContext(s.src,sourceFiles()):null;
+const pageSlicers=(page=cv.cur)=>(cv.pages[page]?.items||[]).filter(i=>i.t==="slicer"&&!i.hide).map(i=>i.slicer);
+const sourceContext=(s,page=cv.cur,skipSlicers=false)=>{const slicers=pageSlicers(page);const src=s?.src||{file:current,table:""};if(!src.file)return null;const ctx=cvSourceContext(src,sourceFiles());return ctx?{...ctx,slicers,skipSlicers}:null};
+function addCanvasSlicer(existing){const sources=tableChoices().map(([key,label])=>{const [file,table]=JSON.parse(key);return {source:{file,table},label}});if(!sources.length)return alert("นำเข้าไฟล์ก่อนเพิ่ม Slicer");const state=existing?.slicer||{source:selectedTable()||sources[0].source};BISlicer.configure({state,sources,context:src=>cvSourceContext(src,sourceFiles()),parseDate:day,parseNum:num,commit:next=>{if(existing){existing.slicer=next;save();render()}else add({t:"slicer",w:270,h:280,slicer:next})}})}
+function openCanvasSlicerPanel(){const d=$("cv-slicer-panel");if(!d)return;const refresh=()=>{const host=d.querySelector(".cv-slicer-panel-list");host.replaceChildren(...pg().filter(i=>i.t==="slicer"&&!i.hide).map(it=>{const st=it.slicer,ctx=cvSourceContext(st.source,sourceFiles()),host=el("div");BISlicer.mount(host,st,ctx?.cols.includes(st.column)?BISlicer.options(ctx.rows,st,day,num):null,next=>{it.slicer=next;save();render();refresh()});return host}));if(!host.children.length)host.textContent="ไม่มี Slicer ในหน้านี้"};d.replaceChildren(el("h2",{textContent:"ตัวกรองบนหน้านี้"}),BISlicer.button("ล้างทั้งหมด","clear",()=>{clearCanvasSlicers();refresh()}),el("div",{className:"cv-slicer-panel-list"}),btn("ปิด",()=>d.close()));refresh();if(!d.open)d.showModal()}
+function clearCanvasSlicers(){for(const it of pg())if(it.t==="slicer")it.slicer=BISlicer.reset(it.slicer);save();render()}
 const fileCharts=file=>file===current?specs:(sourceFiles().find(f=>f.name===file)?.specs||[]);
 const sourceName=s=>s.src?s.src.file+(s.src.table?" › "+s.src.table:""):current;
 const tableKey=(file,table)=>JSON.stringify([file,table||""]);
@@ -99,7 +103,7 @@ function detachLinks(items,removed,bounds=itemBounds){
 }
 function clonePageItems(items){
   const ids=new Map(items.map(i=>[i.id,uid()])),groups=new Map(),out=JSON.parse(JSON.stringify(items));
-  for(const i of out){i.id=ids.get(i.id);if(i.t==="chart"&&i.spec)i.spec.chartId=newChartId();if(i.g){if(!groups.has(i.g))groups.set(i.g,uid());i.g=groups.get(i.g)}
+  for(const i of out){i.id=ids.get(i.id);if(i.t==="slicer"&&i.slicer)i.slicer.id=i.id;if(i.t==="chart"&&i.spec)i.spec.chartId=newChartId();if(i.g){if(!groups.has(i.g))groups.set(i.g,uid());i.g=groups.get(i.g)}
     if(i.t==="connector")for(const k of ["start","end"]){const a=i[k]?.anchor;if(a){if(ids.has(a.id))a.id=ids.get(a.id);else delete i[k].anchor}}
     if(i.t==="kpi"&&i.source?.kind==="canvas"&&ids.has(i.source.id))i.source.id=ids.get(i.source.id);
   }
@@ -119,8 +123,8 @@ function kpiSource(source,items,configs){
   if(source?.kind!=="report")return null;
   const original=source?.file?fileCharts(source.file).find(s=>s.chartId===source.id):configs.get(source?.id);const spec=original&&source?.file?{...original,src:{file:source.file,table:"",report:true}}:original;return spec?{spec,title:spec.title||autoName(spec)}:null;
 }
-function kpiItemsFor(source,items,configs){
-  const ref=kpiSource(source,items,configs);if(!ref||source?.kind==="canvas"&&source.chartId&&!ref.spec.src)return null;const ctx=ref.spec.src?sourceContext(ref.spec):null;if(ref.spec.src&&!ctx)return null;const names=ctx?.cols||cols,meta=ctx?.model||model;if((ref.spec.type!=="card"&&!names.includes(ref.spec.x))||(ref.spec.agg!=="ratio"&&ref.spec.agg!=="count"&&!names.includes(ref.spec.y)&&!meta.m?.[ref.spec.y]))return null;
+function kpiItemsFor(source,items,configs,page){
+  const ref=kpiSource(source,items,configs);if(!ref||source?.kind==="canvas"&&source.chartId&&!ref.spec.src)return null;const ctx=ref.spec.src||typeof pageSlicers!=="undefined"?sourceContext(ref.spec,page):null;if(ref.spec.src&&!ctx)return null;const names=ctx?.cols||cols,meta=ctx?.model||model;if((ref.spec.type!=="card"&&!names.includes(ref.spec.x))||(ref.spec.agg!=="ratio"&&ref.spec.agg!=="count"&&!names.includes(ref.spec.y)&&!meta.m?.[ref.spec.y]))return null;
   const rows=data(ref.spec,ctx),plot=ref.spec.type==="card"?{labels:[metricLabel(ref.spec,meta)],sets:[{name:null,data:[calc(rows,ref.spec,undefined,ctx)]}],actual:[],mode:"actual"}:displayData(rows,ref.spec,ctx);
   if(["pie","doughnut","polarArea"].includes(ref.spec.type)&&[...plot.sets,...plot.actual].some(g=>g.data.some(v=>Number.isFinite(v)&&v<0)))plot.sets=plot.sets.map(g=>({...g,data:g.data.map(()=>null)}));
   // Table visuals display the first series; extrema must refer only to visible points.
@@ -274,13 +278,13 @@ function canvasChartScales(s,mode,ctx){
   }return scales;
 }
 function mkChart(c,spec,host){
-  let s=spec,ctx=s.src?sourceContext(s):null;
+  let s=spec,ctx=sourceContext(s);
   c.dataset.agg=s.agg;
   if(s.src&&!ctx){host.textContent="ไม่พบไฟล์ต้นทาง: "+sourceName(s);return null}
   if(!(ctx?.cols||cols).includes(s.x)||(s.agg!=="ratio"&&!(ctx?.cols||cols).includes(s.y)&&!(ctx?.model||model).m?.[s.y])){host.textContent="กราฟนี้ใช้คอลัมน์ที่ไม่มีในไฟล์นี้";return null}
   try{
     const {labels,sets,actual,mode,warning}=displayData(data(s,ctx),s,ctx),negative=[...sets,...actual].some(g=>g.data.some(v=>typeof v==="number"&&v<0));
-    c.dataset.displayMode=mode;
+    c.dataset.displayMode=mode;if(!labels.length){host.textContent="ไม่พบข้อมูลหลังกรอง";return null}
     if(warning&&sets.every(g=>g.data.every(v=>v===null))){host.textContent=warning;return null}
     const pie=["pie","doughnut","polarArea"].includes(s.type),color=s.hex||{green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"]||"#118DFF",
       type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
@@ -375,7 +379,7 @@ function pageDropTarget(x,y){
 }
 function highlightPageDrop(target){$("cvpages")?.querySelectorAll(".cv-drop-target").forEach(n=>n.classList.remove("cv-drop-target"));target?.classList.add("cv-drop-target")}
 const down=(e,it,d)=>{
-  if(P||panMode&&matchMedia("(max-width: 1000px)").matches||e.button>0||e.target.closest(".h,button,input,textarea,select")||d.querySelector("[contenteditable=true]"))return;
+  if(P||panMode&&matchMedia("(max-width: 1000px)").matches||e.button>0||e.target.closest(".h,button,input,textarea,select,.bi-slicer-body")||d.querySelector("[contenteditable=true]"))return;
   e.preventDefault();if(e.ctrlKey||e.metaKey||e.shiftKey){toggle(it);return}
   if(M.has(it.id)){S=it.id;mark()}else pick(it.id);
   if(pg().some(i=>M.has(i.id)&&i.lock)||it.lock)return;d.setPointerCapture(e.pointerId);
@@ -396,14 +400,15 @@ function mk(it){
   const d=el("div",{className:"cvi "+it.t}),s=d.style;d.dataset.id=it.id;s.opacity=it.op??1;
   if(it.t==="connector")makeConnector(d,it);
   else if(it.t==="kpi"){try{makeKpi(d,it)}catch(e){d.textContent="คำนวณ KPI ไม่ได้"}}
+  else if(it.t==="slicer"){const state=it.slicer,ctx=cvSourceContext(state.source,sourceFiles()),host=el("div");d.append(host);BISlicer.mount(host,state,ctx?.cols.includes(state.column)?BISlicer.options(ctx.rows,state,day,num):null,next=>{it.slicer=next;save();render()},{edit:P?null:()=>addCanvasSlicer(it)})}
   else if(it.t==="text"){const t=el("div",{className:"tx",textContent:it.text});Object.assign(t.style,{fontFamily:cvFont(it.ff),fontSize:(it.fs||8)+"px",color:it.color,fontWeight:it.bold?700:400,fontStyle:it.italic?"italic":"normal",textDecoration:[it.under&&"underline",it.strike&&"line-through"].filter(Boolean).join(" ")||"none",textAlign:it.align,whiteSpace:"pre-wrap",wordBreak:"normal",overflowWrap:"anywhere",lineHeight:it.lh||1.3,letterSpacing:(it.ls||0)+"px",background:it.back||"transparent"});d.append(t)}
   else if(it.t==="rect"||it.t==="ellipse"){s.background=it.nofill?"transparent":it.fill;s.border=`${it.sw}px solid ${it.stroke}`;s.borderRadius=it.t==="ellipse"?"50%":(it.r||0)+"px"}
   else if(it.t==="poly"){const f=el("div");f.style.cssText="width:100%;height:100%";f.style.background=it.fill;f.style.clipPath=`polygon(${SHAPES[it.shape]})`;d.append(f)}
   else if(it.t==="line"||it.t==="arrow"){const a=it.t==="arrow";
     d.innerHTML=`<svg style="position:absolute;left:0;top:0;overflow:visible">${a?`<defs><marker id="m${it.id}" markerWidth="4" markerHeight="4" refX="3" refY="2" orient="auto"><path d="M0,0L4,2L0,4z" fill="${it.stroke}"/></marker></defs>`:""}<line stroke="${it.stroke}" stroke-width="${it.sw}" stroke-linecap="round"${a?` marker-end="url(#m${it.id})"`:""}/><line stroke="transparent" stroke-width="${Math.max(16,it.sw)}"/></svg>`}
   else if(it.t==="image"){const i=el("img",{src:it.src,draggable:false});i.style.cssText="width:100%;height:100%;display:block;pointer-events:none";d.append(i)}
-  else{const b=el("div",{className:"cvb"}),c=el("canvas");b.append(c);const h=el("div",{className:"cvt",textContent:it.spec.title||autoName(it.spec)});Object.assign(h.style,{fontFamily:cvFont(it.ff),fontSize:(it.tfs||14)+"px",color:it.tc||""});d.style.fontFamily=cvFont(it.ff);d.append(h);if(it.spec.src){const badge=el("div",{className:"cv-source-badge",textContent:sourceName(it.spec),title:sourceName(it.spec)});d.append(badge)}if(!P&&it.spec.type!=="rawtable"){const ctx=it.spec.src?sourceContext(it.spec):null;if(ctx||!it.spec.src){const warn=el("div",{className:"visual-soft-warning cv-chart-warning",role:"status"});renderSoftWarning(warn,it.spec,visualWarnings(it.spec,data(it.spec,ctx),ctx).join(" · "),save);d.append(warn)}}d.append(b);
-    d._go=["rawtable","card","table"].includes(it.spec.type)&&it.spec.src?async()=>{try{d._ch=await cvDraw(it,b,sourceContext(it.spec))}catch(e){b.textContent="วาดกราฟไม่ได้: "+e.message}}:()=>{d._ch=mkChart(c,it.spec,b)}}
+  else{const b=el("div",{className:"cvb"}),c=el("canvas");b.append(c);const h=el("div",{className:"cvt",textContent:it.spec.title||autoName(it.spec)});Object.assign(h.style,{fontFamily:cvFont(it.ff),fontSize:(it.tfs||14)+"px",color:it.tc||""});d.style.fontFamily=cvFont(it.ff);d.append(h);if(it.spec.src){const badge=el("div",{className:"cv-source-badge",textContent:sourceName(it.spec),title:sourceName(it.spec)});d.append(badge)}if(!P&&it.spec.type!=="rawtable"){const ctx=sourceContext(it.spec);if(ctx||!it.spec.src){const warn=el("div",{className:"visual-soft-warning cv-chart-warning",role:"status"});renderSoftWarning(warn,it.spec,visualWarnings(it.spec,data(it.spec,ctx),ctx).join(" · "),save);d.append(warn)}}d.append(b);
+    d._go=["rawtable","card","table"].includes(it.spec.type)?async()=>{try{d._ch=await cvDraw(it,b,sourceContext(it.spec))}catch(e){b.textContent="วาดกราฟไม่ได้: "+e.message}}:()=>{d._ch=mkChart(c,it.spec,b)}}
   geo(d,it);if(it.hide)s.display="none";if(M.has(it.id)&&!P)d.classList.add("msel");d.onpointerdown=e=>down(e,it,d);d.ondblclick=()=>{if(P)return;if(it.t==="text")edit(d,it);else if(it.t==="chart")openChartPreview(it.spec,it)};
   d.oncontextmenu=e=>{if(P||d.querySelector("[contenteditable=true]"))return;e.preventDefault();e.stopPropagation();if(!M.has(it.id))pick(it.id);else{S=it.id;mark()}menu(e.clientX,e.clientY,true)};
   if(it.id===S&&!P){d.classList.add("sel");if(!it.lock&&M.size<=1)handles(d,it)}
@@ -430,7 +435,7 @@ function grp(on){const ids=new Set(selectionMembers(pg(),M.size?[...M]:[S])),sel
 function shift(dir){const a=pg(),sel=a.filter(i=>M.has(i.id));if(!sel.length)return;const rest=a.filter(i=>!M.has(i.id));let at=a.indexOf(sel[0])+dir;at=Math.max(0,Math.min(rest.length,at));
   const n=rest[dir>0?at-1:at];if(n?.g){const m=rest.filter(i=>i.g===n.g);at=dir>0?rest.indexOf(m[m.length-1])+1:rest.indexOf(m[0])}
   rest.splice(at,0,...sel);cv.pages[cv.cur].items=rest;save();render()}
-const label=i=>i.name||(i.t==="text"?"ข้อความ: "+(i.text||"").slice(0,24):i.t==="chart"?"กราฟ: "+(i.spec?.title||(i.spec?autoName(i.spec):"ไม่พบการตั้งค่า")):i.t==="kpi"?"KPI: "+(i.title||KPI_TYPES.find(x=>x[0]===i.metric)?.[1]||"ค่า"):i.t==="connector"?"เส้นเชื่อม":i.t==="image"?"รูปภาพ":i.t==="line"?"เส้น":i.t==="arrow"?"ลูกศร":"รูปร่าง");
+const label=i=>i.name||(i.t==="text"?"ข้อความ: "+(i.text||"").slice(0,24):i.t==="chart"?"กราฟ: "+(i.spec?.title||(i.spec?autoName(i.spec):"ไม่พบการตั้งค่า")):i.t==="kpi"?"KPI: "+(i.title||KPI_TYPES.find(x=>x[0]===i.metric)?.[1]||"ค่า"):i.t==="slicer"?"Slicer: "+(i.slicer?.column||""):i.t==="connector"?"เส้นเชื่อม":i.t==="image"?"รูปภาพ":i.t==="line"?"เส้น":i.t==="arrow"?"ลูกศร":"รูปร่าง");
 function layers(){const p=$("cvlayers");if(!p)return;p.hidden=!LY||P;if(p.hidden)return;
   const b=(text,title,fn)=>el("button",{textContent:text,title,onclick:fn});
   const head=el("div",{className:"lyhead"});head.append(el("strong",{textContent:"เลเยอร์ (หน้าปัจจุบัน)"}),b("✕","ปิด",()=>{LY=false;layers()}));
@@ -455,6 +460,7 @@ function pagePreview(page){
     if(i.t==="ellipse"){v.append(svgNode("ellipse",{cx:x+iw/2,cy:y+ih/2,rx:iw/2,ry:ih/2,fill:i.nofill?"none":i.fill||"#118dff",stroke:i.stroke||"#777"}));continue}
     v.append(svgNode("rect",{x,y,width:iw,height:ih,rx:Math.min(10,ih/4),fill:i.t==="kpi"?i.back||"#fff":i.t==="chart"?"#fff":i.fill||"#e2e8f0",stroke:i.stroke||"#c5c9d2","stroke-width":3,opacity:i.op??1}));
     if(i.t==="chart"){for(let j=0;j<4;j++)v.append(svgNode("rect",{x:x+iw*(.12+j*.2),y:y+ih*(.8-(j%3+1)*.17),width:iw*.12,height:ih*(j%3+1)*.17,fill:"#84b4db"}))}
+    if(i.t==="slicer"){for(let j=0;j<3;j++)v.append(svgNode("rect",{x:x+iw*.12,y:y+ih*(.2+j*.23),width:iw*.65,height:ih*.1,fill:"#84b4db"}))}
     if(i.t==="kpi"){v.append(svgNode("rect",{x,y,width:Math.min(10,iw),height:ih,fill:i.accent||sourceAccent(i.source)}));const t=svgNode("text",{x:x+iw*.12,y:y+ih*.58,"font-size":Math.max(14,ih*.27),fill:i.accent||"#2563eb"});t.textContent="KPI";v.append(t)}
   }return v;
 }
@@ -489,6 +495,7 @@ function sync(){
     for(const [v,t,n] of [["left","⇤","ชิดซ้าย"],["center","↔","กึ่งกลาง"],["right","⇥","ชิดขวา"],["justify","☰","ชิดซ้ายขวา"]])p.append(toggle(t,it.align===v,()=>set("align",v),"",n));
     L("ระยะบรรทัด",choose([1,1.15,1.3,1.5,2].map(v=>[v,v]),it.lh||1.3,v=>set("lh",+v)));L("ระยะอักษร",inp("ls","number",{min:-5,max:30,step:.5}));
     const bk=el("input",{type:"color",value:it.back||"#ffffff"});bk.oninput=()=>set("back",bk.value);L("พื้นข้อความ",bk);p.append(btn("ไม่มีพื้น",()=>set("back","")))}
+  if(it.t==="slicer"){p.append(ribbonButton("slicer","ตั้งค่า Slicer",()=>addCanvasSlicer(it)),ribbonButton("clearSlicer","ล้างตัวกรอง",()=>{it.slicer=BISlicer.reset(it.slicer);save();render()}))}
   if(it.t==="chart"&&!it.spec){p.textContent="ไม่พบการตั้งค่าของกราฟเดิม";return}
   if(it.t==="chart"){const s=it.spec,re=(k,v)=>{s[k]=v;upd(it);save();sync()};
     p.append(btn("ตั้งค่ากราฟ / Filters",()=>openChartPreview(s,it)));
@@ -574,6 +581,8 @@ function reportCanvasSpec(s,file,type=""){const spec=cloneChartConfig(s);spec.ch
 function previewNewChart(type="bar"){const src=selectedTable(),ctx=cvSourceContext(src,sourceFiles());if(!ctx?.cols.length)return alert("เลือกไฟล์หรือตารางที่มีข้อมูลก่อน");openChartPreview({...cvDefaults(ctx.rows,ctx.model,type),chartId:newChartId(),type,src},null,{allowTemplates:true})}
 function previewReportChart(type){const file=selFile.value,s=fileCharts(file).find(x=>x.chartId===selChart.value);if(!s)return alert("กรุณาเลือกไฟล์และกราฟจาก Report ก่อน");const draft=reportCanvasSpec(s,file,type),ctx=sourceContext(draft);if(ctx&&!draft.axisManual){const m=columnMetadata(draft.x,ctx.rows,ctx.model,draft);if(m.dataType==="numeric"||m.kind==="identifier"){const preset=recommendedVisualPreset(ctx.rows,ctx.model,draft.type);draft.x=preset.x;draft.bucket=preset.bucket;delete draft.pointFilter}}openChartPreview(draft);}
 const CV_RIBBON_ICONS={
+  slicer:'<path class="ci-blue" d="M3 4h18l-7 8v6l-4 2v-8z"/><path d="M4 2h16"/>',
+  clearSlicer:'<path d="M3 4h18l-7 8v6l-4 2v-8z"/><path class="ci-teal" d="m17 15 5 5m0-5-5 5"/>',
   share:'<circle cx="5" cy="12" r="3"/><circle cx="19" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><path class="ci-blue" d="m8 10 8-4m-8 8 8 4"/>',
   group:'<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect class="ci-blue" x="6" y="6" width="7" height="7" rx="1"/><rect class="ci-teal" x="11" y="11" width="7" height="7" rx="1"/>',
   ungroup:'<rect class="ci-blue" x="3" y="3" width="8" height="8" rx="1"/><rect class="ci-teal" x="13" y="13" width="8" height="8" rx="1"/><path d="m9 15-4 4m0-4v4h4m6-10 4-4m-4 0h4v4"/>',
@@ -795,8 +804,8 @@ function buildPresentationSnapshot(){
   const all=cv.pages.flatMap(p=>p.items),linked=new Set(all.filter(i=>!i.hide&&i.t==="kpi"&&i.source?.kind==="canvas").map(i=>i.source.id));
   const fields=["id","t","x","y","w","h","op","text","fs","ff","color","bold","italic","under","strike","align","lh","ls","back","fill","stroke","sw","r","nofill","shape","flip","tfs","tc","accent","valueColor","detail","title"];
   const copyVisible=it=>Object.fromEntries(fields.filter(k=>it[k]!==undefined).map(k=>[k,it[k]]));
-  const snapChart=it=>{
-    const s=cloneChartConfig(it.spec),ctx=s.src?sourceContext(s):null,meta=ctx?.model||model,source={type:s.type,chartId:s.chartId,title:s.title||autoName(s),file:sourceName(s),color:s.hex||{green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"]||"#118DFF",metric:metricLabel(s,meta)};
+  const snapChart=(it,index)=>{
+    const s=cloneChartConfig(it.spec),ctx=s.src||typeof pageSlicers!=="undefined"?sourceContext(s,index):null,meta=ctx?.model||model,source={type:s.type,chartId:s.chartId,title:s.title||autoName(s),file:sourceName(s),color:s.hex||{green:"#01B8AA",blue:"#118DFF",purple:"#744EC2",orange:"#E66C37"}[s.color||"green"]||"#118DFF",metric:metricLabel(s,meta)};
     if(s.src&&!ctx)return {...source,error:"ไม่พบไฟล์ต้นทาง"};
     const rows=data(s,ctx),ratio=isRatioMetric(s,ctx?.rows||raw,meta),fmtValue=v=>ratio?ratioFormat(v):valueFormat(v);source.ratio=ratio;
     if(s.type==="rawtable"){
@@ -815,14 +824,42 @@ function buildPresentationSnapshot(){
     }
     return source;
   };
-  return {version:1,size:[...cv.size],bg:cv.bg,pages:cv.pages.map((page,index)=>({items:page.items.filter(it=>!it.hide).map(it=>{
+  const snapshot={version:1,size:[...cv.size],bg:cv.bg,pages:cv.pages.map((page,index)=>({items:page.items.filter(it=>!it.hide).map(it=>{
     const out=copyVisible(it);
+    if(it.t==="slicer"){const state=BISlicer.normalize(it.slicer),ctx=cvSourceContext(state.source,sourceFiles());out.slicer={...state,id:it.id};out.options=ctx?.cols.includes(state.column)?BISlicer.options(ctx.rows,state,day,num):state.mode==="range"?{min:"",max:""}:{values:[]}}
     if(it.t==="connector"){out.path=connectorGeometry(it,page.items,index===cv.cur?liveBounds:itemBounds).d;out.dash=it.dash;out.arrow=it.arrow}
     if(it.t==="image"&&typeof it.src==="string"&&/^data:image\/(png|jpeg|webp);base64,/i.test(it.src))out.image=it.src;
-    if(it.t==="chart"){try{out.chart=snapChart(it)}catch{out.chart={type:"error",title:it.spec?.title||"กราฟ",error:"ไม่สามารถคำนวณกราฟนี้ได้"}}}
-    if(it.t==="kpi"){try{const result=kpiItemsFor(it.source,all,chartConfigs),ref=result?.ref||kpiSource(it.source,all,chartConfigs),idx=KPI_KEYS.indexOf(it.metric),item=result?.summary[idx];out.kpi={sourceTitle:ref?.title||"ไม่พบกราฟต้นทาง",file:ref?.spec?.src?sourceName(ref.spec):"",metric:it.metric,label:it.title||item?.label||"KPI",value:item||null,method:result?.method||"",sourceId:it.source?.kind==="canvas"?it.source.id:null,chartId:it.source?.chartId||null};}catch{out.kpi={label:it.title||"KPI",sourceTitle:"ไม่สามารถคำนวณ KPI ได้",value:null}}}
+    if(it.t==="chart"){try{out.chart=snapChart(it,index)}catch{out.chart={type:"error",title:it.spec?.title||"กราฟ",error:"ไม่สามารถคำนวณกราฟนี้ได้"}}}
+    if(it.t==="kpi"){try{const result=kpiItemsFor(it.source,all,chartConfigs,index),ref=result?.ref||kpiSource(it.source,all,chartConfigs),idx=KPI_KEYS.indexOf(it.metric),item=result?.summary[idx];out.kpi={sourceTitle:ref?.title||"ไม่พบกราฟต้นทาง",file:ref?.spec?.src?sourceName(ref.spec):"",metric:it.metric,label:it.title||item?.label||"KPI",value:item||null,method:result?.method||"",sourceId:it.source?.kind==="canvas"?it.source.id:null,chartId:it.source?.chartId||null};}catch{out.kpi={label:it.title||"KPI",sourceTitle:"ไม่สามารถคำนวณ KPI ได้",value:null}}}
     return out;
   })}))};
+  // The public viewer receives only display results. This projection travels to
+  // the private API once, and is never returned by /open or /filter.
+  if(cv.pages.some(p=>p.items.some(i=>i.t==="slicer"&&!i.hide))){
+    let total=0;
+    snapshot.slicerPrivate=cv.pages.map((page,index)=>{
+      const slicers=page.items.filter(i=>i.t==="slicer"&&!i.hide),records=[];
+      for(const it of page.items.filter(i=>!i.hide&&["chart","kpi"].includes(i.t))){
+        const spec=it.t==="chart"?it.spec:kpiSource(it.source,all,chartConfigs)?.spec;if(!spec)continue;
+        const ctx=sourceContext(spec,index,true);if(!ctx)continue;
+        const matching=slicers.filter(i=>BISlicer.key(i.slicer.source)===BISlicer.key(ctx.source)&&ctx.cols.includes(i.slicer.column));if(!matching.length)continue;
+        if(spec.agg!=="ratio"&&ctx.model.m?.[spec.y])throw Error("กราฟหรือ KPI ที่ใช้ DAX ยังไม่รองรับ Slicer ในลิงก์แชร์ กรุณาใช้คอลัมน์คำนวณหรือถอด Slicer ก่อนแชร์");
+        const rows=data(spec,ctx);total+=rows.length;if(total>200000)throw Error("ข้อมูลสำหรับ Slicer ในลิงก์แชร์มีมากเกิน 200,000 แถวรวม กรุณาลดข้อมูลหรือจำนวนกราฟ");
+        const split=!!(spec.series&&ctx.cols.includes(spec.series)&&SPLIT.includes(spec.type)),number=v=>{const n=num(v);return Number.isFinite(n)?n:null};
+        const ratio=isRatioMetric(spec,ctx.rows,ctx.model),agg=spec.type==="rawtable"?"count":spec.agg||"sum";
+        const project=r=>[
+          matching.map(i=>{const st=i.slicer,v=r[st.column];return st.mode!=="range"?BISlicer.cell(v):st.kind==="date"?day(v)||null:number(v)}),
+          spec.type==="rawtable"||spec.type==="card"?null:bucket(r[spec.x],spec),split?cellKey(r[spec.series]):null,
+          spec.type==="rawtable"||agg==="count"?null:agg==="ratio"?number(r[spec.ratioMeasure?.numerator]):agg==="countd"?cellKey(r[spec.y]):number(r[spec.y]),
+          agg==="ratio"?number(r[spec.ratioMeasure?.denominator]):null,
+          spec.type==="rawtable"?ctx.cols.map(c=>String(r[c]??"")):null
+        ];
+        records.push({id:it.id,kind:it.t,linked:linked.has(it.id),slicerIds:matching.map(i=>i.id),spec:{type:spec.type,agg,sort:spec.sort||"",split,displayMode:spec.displayMode,avg:!!spec.avg,target:spec.target,targetTotal:spec.targetTotal,targetMax:spec.targetMax,ratio,metric:metricLabel(spec,ctx.model),rows:Math.max(1,Math.min(100,spec.rows||25)),page:Math.max(0,spec.page||0)},rows:rows.map(project)});
+      }
+      return records;
+    });
+  }
+  return snapshot;
 }
 
 function ui(){
@@ -865,6 +902,7 @@ function ui(){
   group(ins,"กราฟ",ribbonSelect(selTable,"page"),ribbonButton("chartAdd","สร้างกราฟ",()=>previewNewChart()),ribbonButton("pageCopy","คัดลอกหน้าจากไฟล์",()=>{const src=selectedTable();if(src)importCanvasPages(src.file);else alert("เลือกไฟล์ก่อน")}));
   kpiTargetStatus=el("span",{className:"cv-kpi-target-status",role:"status",textContent:"เลือกกราฟเมื่อเพิ่ม KPI"});
   group(ins,"ตัวชี้วัด KPI",kpiTargetStatus,drop("เพิ่ม KPI",[["ทุกตัวชี้วัด",()=>requestKpis(KPI_KEYS)],...KPI_TYPES.map(([k,t])=>[t,()=>requestKpis([k])])],"","kpiAdd"));
+  group(ins,"ตัวกรอง",ribbonButton("slicer","เพิ่ม Slicer",()=>addCanvasSlicer()),ribbonButton("clearSlicer","ล้าง Slicer",clearCanvasSlicers),ribbonButton("slicer","ตัวกรองบนหน้า",openCanvasSlicerPanel));
   group(ins,"เส้นเชื่อม",drop("เพิ่มเส้นเชื่อม",LINK_TYPES.map(([k,t])=>[t,()=>addLink(k)]),"","connector"));
 
   const sz=el("select",{id:"cvsize",ariaLabel:"ขนาดหน้า"});sz.append(...SZ.map((z,i)=>el("option",{value:i,textContent:z[2]})));
@@ -880,7 +918,7 @@ function ui(){
   const fold=btn("แสดงเครื่องมือ ▾",()=>setCanvasPresentTools(navTools.hidden));fold.id="cvnav-fold";fold.setAttribute("aria-controls","cvnav-tools");fold.setAttribute("aria-expanded","false");
   navTools.append(btn("‹",()=>cv.cur>0&&go(cv.cur-1)),el("span",{id:"cvpn"}),btn("›",()=>cv.cur<cv.pages.length-1&&go(cv.cur+1)),
     Object.assign(btn("ล้างตัวกรองจากการคลิก",()=>{for(const i of pg())if(i.t==="chart")delete i.spec.pointFilter;save();render()}),{id:"cvclr"}));
-  const inkTools=el("div");navTools.append(inkTools);canvasInk?.reset();canvasInk=window.createPresentationInk({stage,key:()=>cv.cur,controls:inkTools});
+  navTools.append(ribbonButton("slicer","ตัวกรองบนหน้า",openCanvasSlicerPanel),ribbonButton("clearSlicer","ล้าง Slicer",clearCanvasSlicers));const inkTools=el("div");navTools.append(inkTools);canvasInk?.reset();canvasInk=window.createPresentationInk({stage,key:()=>cv.cur,controls:inkTools});
   nav.append(fold,btn("✕ ออก",()=>present(false)),navTools);
   const w=el("div",{id:"cvwrap"}),z=el("div",{id:"cvsizer"}),st=el("div",{id:"cvstage"});V().querySelector("#cvlayers")?.remove();document.body.append(...($("cvlayers")?[]:[el("aside",{id:"cvlayers",hidden:true})]));st.onpointerdown=startMarquee;
   w.oncontextmenu=e=>{if(P||panMode&&matchMedia("(max-width: 1000px)").matches)return;e.preventDefault();pick(null);menu(e.clientX,e.clientY,false)};z.append(st);w.append(z);
@@ -889,7 +927,7 @@ function ui(){
   minus.setAttribute("aria-label","ย่อสไลด์");plus.setAttribute("aria-label","ขยายสไลด์");pan.setAttribute("aria-pressed",String(panMode));w.classList.toggle("cv-pan-mode",panMode);
   zoom.append(minus,el("span",{id:"cv-zoom-value",textContent:"100%"}),plus,reset,pan);workspace.insertBefore(zoom,w);
 
-  v.replaceChildren(ribbon,workspace,nav,fi);show(tab);
+  v.replaceChildren(ribbon,workspace,nav,fi,el("dialog",{id:"cv-slicer-panel",className:"bi-slicer-dialog"}));show(tab);
   railObserver?.disconnect();railObserver=new ResizeObserver(()=>{v.style.setProperty("--cv-ribbon-height",ribbon.offsetHeight+"px");if(!v.hidden&&stage())fit()});railObserver.observe(ribbon);
 }
 function setCanvasPresentTools(expanded){const tools=$("cvnav-tools"),fold=$("cvnav-fold");if(!tools||!fold)return;tools.hidden=!expanded;fold.setAttribute("aria-expanded",String(expanded));fold.textContent=expanded?"พับเครื่องมือ ▴":"แสดงเครื่องมือ ▾"}

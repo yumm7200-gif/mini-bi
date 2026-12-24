@@ -34,7 +34,7 @@ function createApp(pool, env = process.env, appDb = null) {
   app.use((req, res, next) => (/^\/api\/(projects|auth|shares?)(?:\/|$)/i.test(req.path) ? next() : json(req, res, next)));
   app.use(rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }));
   app.use((req, res, next) => {
-    const publicShare = /^\/api\/share\/[a-f0-9]{48}$/.test(req.path) && req.method === "GET" || /^\/api\/share\/[a-f0-9]{48}\/open$/.test(req.path) && req.method === "POST";
+    const publicShare = /^\/api\/share\/[a-f0-9]{48}$/.test(req.path) && req.method === "GET" || /^\/api\/share\/[a-f0-9]{48}\/(?:open|filter)$/.test(req.path) && req.method === "POST";
     if (env.API_KEY && !publicShare && req.path !== "/api/health" && req.get("x-api-key") !== env.API_KEY)
       return res.status(401).json({ message: "unauthorized" });
     next();

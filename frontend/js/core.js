@@ -1,5 +1,6 @@
 const $=id=>document.getElementById(id);
 const el=(t,p={})=>Object.assign(document.createElement(t),p);
+let reportSlicers=[];
 let book,bookName,kpi=[],current="",timer,raw=[],cols=[],specs=[],charts=[],filters={};
 /* Stable, independent chart configs. The specs array remains the persisted order;
    lookup and selection always use IDs, never a card's array index. */
@@ -285,7 +286,7 @@ async function listRecent(){
   }catch{$("saved").textContent="เบราว์เซอร์นี้บันทึกข้อมูลไม่ได้"}
 }
 async function save(){
-  const rec={name:current,time:Date.now(),rows:raw,model,specs,kpi,filterScope:"visual",search:"",dedupe:$("dedupe").checked,filters:{}};
+  const rec={name:current,time:Date.now(),rows:raw,model,specs,kpi,slicers:reportSlicers,filterScope:"visual",search:"",dedupe:$("dedupe").checked,filters:{}};
   try{await store("readwrite",o=>o.put(rec));$("saved").textContent="บันทึกแล้ว "+new Date().toLocaleTimeString("th-TH");listRecent();return true}
   catch{$("saved").textContent="บันทึกไม่สำเร็จ";return false}
 }
@@ -296,7 +297,7 @@ async function load(rows,name,percentColumns){
   const next=rows.filter(r=>Object.values(r).some(v=>v!==""));
   if(!next.length)return alert("ไม่พบข้อมูลในไฟล์");
   raw=next;model={m:{},c:{},t:{},r:[],h:[],d:[],...old?.model};if(Array.isArray(percentColumns))model.percentColumns=percentColumns;applyCols();
-  cols=schemaColumns(raw);current=name;
+  cols=schemaColumns(raw);current=name;reportSlicers=typeof BISlicer!=="undefined"?(old?.slicers||[]).map(BISlicer.normalize):[];
   // Old shared click filters are intentionally not restored. Older saves
   // also stored those selections in the global filter pane; remove those only.
   for(const entry of old?.cross||[])if(typeof entry==="string"&&old?.filters?.[entry])old.filters[entry].set=[];
@@ -382,6 +383,7 @@ function flt(s,ctx){
       if(isDay){const t=day(r[c]);return t!==""&&(!f.min||t>=f.min)&&(!f.max||t<=f.max)}
       const v=num(r[c]);return Number.isFinite(v)&&(f.min===""||v>=Number(f.min))&&(f.max===""||v<=Number(f.max))}]);
   };
+  if(typeof BISlicer!=="undefined"&&!ctx?.skipSlicers){const sl=ctx?ctx.slicers||[]:typeof reportSlicers!=="undefined"?reportSlicers:[];out.push(...BISlicer.filters(sl,ctx?.source||{file:current,table:""},names,day,num))}
   if(ctx)addSearch(ctx.search);
   for(const c of names)addField(c,active?.[c]);
   // Report and Canvas visuals each own their serialized filters.
@@ -392,7 +394,7 @@ function flt(s,ctx){
 }
 const data=(s,ctx)=>{const f=flt(s,ctx);return base(ctx).filter(r=>f.every(p=>p[1](r)))};
 const presenting=()=>document.body.classList.contains("present");
-const fit=()=>{$("grid").style.height=presenting()?Math.max(innerHeight-90,...specs.map(s=>s.pos?s.pos.y+s.pos.h+20:0))+"px":""};
+const fit=()=>{$("grid").style.height=presenting()?Math.max(innerHeight-90,...specs.map(s=>s.pos?s.pos.y+s.pos.h+20:0),...(typeof reportSlicers!=="undefined"?reportSlicers:[]).map(s=>s.pos?s.pos.y+s.pos.h+20:0))+"px":""};
 let zTop=1,locked=false,snap=false;
 const ro=new ResizeObserver(list=>{for(const en of list){const c=en.target,s=c._s;if(!s||!c.isConnected||!presenting()||matchMedia("(max-width: 1000px)").matches)continue;
   const nw=c.offsetWidth,nh=c.offsetHeight;if(nw&&(nw!==Math.round(s.pos.w)||nh!==s.pos.h)){s.pos.w=nw;s.pos.h=nh;fit();queueSave()}}});
@@ -728,7 +730,7 @@ function draw(){
       if(invalid)warn.textContent+=" มี "+invalid+" แถวที่ไม่ใช่ตัวเลข (ไม่นำมาคำนวณ)";
       if(bad)warn.textContent+=" มี "+bad+" แถวที่อ่านวันที่ไม่ได้";
       if(s.agg!=="ratio"&&meta.mixed&&!["count","countd"].includes(s.agg))warn.textContent+=" มีทั้งค่าที่มีและไม่มี %: ตัวเลขที่ไม่มี % จะใช้เป็นอัตราส่วนตามค่าจริง (0.15 = 15%)";
-      if(warning)warn.textContent+=" "+warning;
+      if(warning)warn.textContent+=" "+warning;if(!d.length)warn.textContent+=" ไม่พบข้อมูลหลังกรอง";
       if(mode==="stack100"&&hasNegative)warn.textContent+=" กราฟ 100% ที่มีค่าติดลบคิดสัดส่วนจากผลรวมค่าสัมบูรณ์";
       if(s.agg!=="ratio"&&model.m[s.y]){try{measure(s.y,flt(s),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
       if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
@@ -768,6 +770,7 @@ function draw(){
     if(presenting()&&!matchMedia("(max-width: 1000px)").matches)place(card,grip,s,i);
     paint(false);
   });
+  if(typeof renderReportSlicers==="function")renderReportSlicers();
   fit();queueSave();
   mountPane();
 }
@@ -841,7 +844,31 @@ $("export").onclick=()=>{
 };
 matchMedia("(max-width: 1000px)").addEventListener("change",()=>{if(presenting())draw()});
 $("exit").onclick=()=>setPresent(false);
-$("reset").onclick=()=>{specs.forEach(p=>delete p.pos);draw();queueSave()};
+$("reset").onclick=()=>{specs.forEach(p=>delete p.pos);reportSlicers.forEach(p=>delete p.pos);draw();queueSave()};
 addEventListener("keydown",e=>{if(e.key==="Escape"&&presenting())setPresent(false)});
 
 
+
+/* Slicers are persisted with the active Report file, not copied into chart specs. */
+function configureReportSlicer(state){
+  if(!current||!cols.length)return;
+  BISlicer.configure({state,sources:[{source:{file:current,table:""},label:current}],context:()=>({rows:raw,cols}),parseDate:day,parseNum:num,commit:next=>{
+    if(state){const i=reportSlicers.findIndex(x=>x.id===state.id);if(i>=0)reportSlicers[i]=next}else reportSlicers.push({...next,beforeChartId:specs[0]?.chartId});draw();
+  }});
+}
+function renderReportSlicers(){
+  if(typeof BISlicer==="undefined")return;
+  const tools=$("report-slicer-tools");if(tools){tools.replaceChildren(BISlicer.button("เพิ่ม Slicer","slicer",()=>configureReportSlicer()),BISlicer.button("ล้าง Slicer ทั้งหมด","clear",()=>{reportSlicers=reportSlicers.map(BISlicer.reset);draw()}));tools.children[1].disabled=!reportSlicers.some(BISlicer.active)}
+  for(const [i,s] of reportSlicers.entries()){
+    const card=el("div",{className:"card report-slicer-card"}),head=el("div",{className:"head report-slicer-layout"}),grip=el("span",{className:"bi-slicer-grip",textContent:"⠿",title:"ลากเพื่อย้าย"}),remove=el("button",{type:"button",textContent:"ลบ",onclick:()=>{reportSlicers=reportSlicers.filter(x=>x.id!==s.id);draw()}}),host=el("div");
+    head.append(grip,el("span",{textContent:"Slicer"}));if(!presenting())head.append(remove);card.append(head,host);
+    BISlicer.mount(host,s,cols.includes(s.column)?BISlicer.options(raw,s,day,num):null,next=>{const n=reportSlicers.findIndex(x=>x.id===s.id);if(n>=0){reportSlicers[n]=next;draw()}},{edit:presenting()?null:()=>configureReportSlicer(s)});
+    const grid=$("grid"),target=!presenting()&&s.beforeChartId?Array.from(grid.children).find(n=>n.dataset.chartId===s.beforeChartId):null;
+    grid.insertBefore(card,target||null);
+    if(!presenting())for(const chart of grid.querySelectorAll("[data-chart-id]")){chart.ondragover=e=>{if(e.dataTransfer.types.includes("text/plain"))e.preventDefault()};chart.ondrop=e=>{const moved=reportSlicers.find(v=>v.id===e.dataTransfer.getData("text/plain"));if(!moved)return;e.preventDefault();moved.beforeChartId=chart.dataset.chartId;draw()}}
+    if(presenting()&&!matchMedia("(max-width: 1000px)").matches)place(card,grip,s,specs.length+i);
+    else if(!presenting()){card.style.minHeight=(s.cardHeight||180)+"px";const up=el("button",{type:"button",textContent:"↑",title:"ย้ายขึ้น",onclick:()=>{if(i>0){[reportSlicers[i-1],reportSlicers[i]]=[reportSlicers[i],reportSlicers[i-1]];draw()}}}),down=el("button",{type:"button",textContent:"↓",title:"ย้ายลง",onclick:()=>{if(i<reportSlicers.length-1){[reportSlicers[i+1],reportSlicers[i]]=[reportSlicers[i],reportSlicers[i+1]];draw()}}});head.append(up,down);
+      grip.draggable=true;grip.ondragstart=e=>{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",s.id)};card.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect="move"};card.ondrop=e=>{e.preventDefault();const from=reportSlicers.findIndex(v=>v.id===e.dataTransfer.getData("text/plain"));if(from<0||from===i)return;const [moved]=reportSlicers.splice(from,1);moved.beforeChartId=s.beforeChartId;reportSlicers.splice(i,0,moved);draw()};
+      const resize=el("input",{type:"range",min:180,max:600,value:s.cardHeight||240,ariaLabel:"ความสูง Slicer",oninput:()=>{card.style.height=resize.value+"px"},onchange:()=>{s.cardHeight=+resize.value;queueSave()}});head.append(resize);card.style.height=(s.cardHeight||240)+"px"}
+  }
+}
