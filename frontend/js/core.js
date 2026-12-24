@@ -21,22 +21,22 @@ function reconcileChartConfigs(){
 }
 function newReportConfig(template){
   const spec=cloneChartConfig(template);
-  delete spec.title;delete spec.pos;delete spec.z;delete spec.chartId;delete spec.pointFilter;delete spec.canvasFilters;
+  delete spec.title;delete spec.pos;delete spec.z;delete spec.chartId;delete spec.pointFilter;delete spec.canvasFilters;delete spec.suggestionKey;
   do{spec.chartId=newChartId()}while(chartConfigs.has(spec.chartId));
   return spec;
 }
 const isCurrentChart=(card,s)=>chartConfigs.get(s.chartId)===s&&chartViews.get(s.chartId)?.card===card;
 const isActiveChart=(card,s)=>isCurrentChart(card,s)&&selectedChartId===s.chartId;
-function addReportChart(template=chartConfigs.get(selectedChartId)||specs.at(-1)){
+function addReportChart(template=chartConfigs.get(selectedChartId)||specs.at(-1),recommendation=null){
   if(!template)return;
-  const spec=newReportConfig(template);specs.push(spec);draw();
+  const spec=newReportConfig(template);if(recommendation)spec.suggestionKey=recommendation;specs.push(spec);draw();showSuggest();
   const card=chartViews.get(spec.chartId)?.card;
   if(card)card.scrollIntoView({block:"nearest"})
 }
 function removeReportChart(id){
   const i=specs.findIndex(s=>s.chartId===id);if(i<0||specs.length<=1)return;
   specs.splice(i,1);if(selectedChartId===id)selectedChartId=specs[0]?.chartId??null;
-  draw();
+  draw();showSuggest();
 }
 const blank=v=>v==null||(typeof v==="string"&&v.trim()==="");
 const cellKey=v=>blank(v)?"":String(v);
@@ -96,50 +96,84 @@ const order=(a,b)=>{
   return a.localeCompare(b,"th",{numeric:true});
 };
 const numeric=()=>cols.filter(c=>mostly(c,v=>Number.isFinite(num(v))));
-const isId=c=>!mostly(c,day)&&/รหัส|เลขที่|เบอร์|^ปี|year|sku|code|(^|[\s_])id$/i.test(c);
-// Infer from the actual schema and values first; a column name is only a fallback.
+// Data type describes storage/parseability. Semantic type describes intended use.
+const semanticName=c=>String(c??"").replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/[_-]+/g," ").toLowerCase();
 function columnMetadata(c,rows=raw,meta=rows===raw?model:{}){
   const v=[];for(const r of rows){if(!blank(r[c]))v.push(r[c]);if(v.length===200)break}
-  const n=v.length,explicit=meta?.types&&Object.hasOwn(meta.types,c)?meta.types[c]:null;
+  const n=v.length,explicit=meta?.types&&Object.hasOwn(meta.types,c)?meta.types[c]:null,key=semanticName(c);
   const numeric=n>0&&v.filter(x=>Number.isFinite(num(x))).length>=n*.8;
   const date=n>0&&v.filter(x=>!!day(x)).length>=n*.8;
   const percentText=v.filter(x=>typeof x==="string"&&/%\s*\)?$/.test(x.trim())&&Number.isFinite(num(x))).length;
   const formatted=Array.isArray(meta?.percentColumns)&&meta.percentColumns.includes(c);
   const dataType=explicit==="text"?"text":explicit==="date"?"date":explicit==="num"||explicit==="currency"?"numeric":date?"date":numeric?"numeric":"text";
-  if(dataType!=="numeric")return {dataType,kind:dataType,ratio:false};
-  if(formatted||percentText)return {dataType,kind:"percent",ratio:true,mixed:percentText>0&&percentText<n&&!formatted};
-  if(/ต่อหน่วย|อัตรา|เปอร์เซ็นต์|ร้อยละ|%|\b(?:rate|ratio|percent(?:age)?|unit[ _-]?price)\b|_(?:rate|ratio|pct)$/i.test(c))return {dataType,kind:"rate",ratio:false};
-  if(/รหัส|เลขที่|เบอร์|^ปี|year|sku|code|(^|[\s_])id$/i.test(c))return {dataType,kind:"identifier",ratio:false};
-  const currency=explicit==="currency"||n>0&&v.filter(x=>typeof x==="string"&&/฿|\$|€|บาท|\b(?:THB|USD|EUR)\b/i.test(x)).length>=n*.8;
-  return {dataType,kind:currency?"currency":"amount",ratio:false};
+  const identifier=/รหัส|เลขที่|เบอร์|^ปี|\b(?:id|identifier|sku|code|serial|barcode|year|postcode|zip)\b/i.test(key)||n>0&&v.filter(x=>typeof x==="string"&&/^0\d+$/.test(x.trim())).length>=n*.8;
+  let semanticType=dataType,ratio=false,mixed=false;
+  if(dataType==="date")semanticType="date";
+  else if(identifier)semanticType="identifier";
+  else if(dataType==="numeric"){
+    if(formatted||percentText){semanticType="percent";ratio=true;mixed=percentText>0&&percentText<n&&!formatted}
+    else if(/ต่อหน่วย|อัตรา|เปอร์เซ็นต์|ร้อยละ|%|\b(?:rate|ratio|pct|percent(?:age)?|unit price)\b/i.test(key))semanticType=/เปอร์เซ็นต์|ร้อยละ|%|\b(?:pct|percent(?:age)?)\b/i.test(key)?"percent":"rate";
+    else if(explicit==="currency"||/ยอดเงิน|ยอดขาย|รายได้|ต้นทุน|ค่าใช้จ่าย|กำไร|ราคา|บาท|\b(?:revenue|sales|cost|profit|price|currency|thb|usd|eur)\b/i.test(key)||n>0&&v.filter(x=>typeof x==="string"&&/฿|\$|€|บาท|\b(?:THB|USD|EUR)\b/i.test(x)).length>=n*.8)semanticType="currency";
+    else if(/จำนวน|ปริมาณ|ชิ้น|คงเหลือ|\b(?:qty|quantity|units|stock|count)\b/i.test(key))semanticType="quantity";
+    else semanticType="amount";
+  }else semanticType="category";
+  return {dataType,semanticType,kind:semanticType,ratio,mixed};
 }
-const isRate=c=>["rate","percent"].includes(columnMetadata(c).kind);
+const isId=c=>columnMetadata(c).semanticType==="identifier";
+const isRate=c=>["rate","percent"].includes(columnMetadata(c).semanticType);
 function recommendedAgg(c,rows=raw,meta=rows===raw?model:{}){
-  const {kind,dataType}=columnMetadata(c,rows,meta);
-  return kind==="rate"||kind==="percent"?"avg":kind==="identifier"||kind==="date"?"countd":dataType==="numeric"?"sum":"count";
+  const {semanticType,dataType}=columnMetadata(c,rows,meta);
+  return semanticType==="rate"||semanticType==="percent"?"avg":semanticType==="identifier"?"count":semanticType==="date"?"countd":dataType==="numeric"?"sum":"count";
+}
+function columnBadge(c,rows=raw,meta=rows===raw?model:{}){
+  const m=columnMetadata(c,rows,meta);
+  return ({identifier:"รหัส",percent:"%",rate:"อัตรา",currency:"เงิน",quantity:"จำนวน",date:"วันที่",category:"ข้อความ",amount:"ตัวเลข"})[m.semanticType]||"ข้อความ";
+}
+const columnOption=(c,rows=raw,meta=rows===raw?model:{})=>[c,c+" ["+columnBadge(c,rows,meta)+"]"];
+function recommendedVisualPreset(rows=raw,meta=rows===raw?model:{},type="bar"){
+  const names=schemaColumns(rows).filter(c=>!(meta?.h||[]).includes(c));
+  const info=names.map(c=>{const m=columnMetadata(c,rows,meta),values=new Set();for(const r of rows.slice(0,2000)){if(!blank(r[c]))values.add(cellKey(r[c]));if(values.size>250)break}return {c,...m,unique:values.size}});
+  const category=info.filter(m=>m.semanticType==="category"),dates=info.filter(m=>m.dataType==="date");
+  // Repeated, moderate-cardinality categories are more readable than unique descriptions.
+  category.sort((a,b)=>{const score=m=>m.unique>1&&m.unique<=30?0:m.unique===1?2:1;return score(a)-score(b)||a.unique-b.unique});
+  const axis=(["line","area"].includes(type)?dates[0]||category[0]:category[0]||dates[0])?.c||"";
+  const rank=m=>m.semanticType==="currency"?0:m.semanticType==="quantity"?1:m.semanticType==="amount"?2:["rate","percent"].includes(m.semanticType)?3:4;
+  const metrics=info.filter(m=>m.dataType==="numeric"&&m.semanticType!=="identifier").sort((a,b)=>rank(a)-rank(b));
+  const value=metrics[0]?.c||info.find(m=>m.semanticType==="identifier")?.c||category.find(m=>m.c!==axis)?.c||axis||info[0]?.c||"";
+  return {x:axis,y:value,agg:recommendedAgg(value,rows,meta),bucket:axis&&dates.some(m=>m.c===axis)&&["line","area"].includes(type)?"month":""};
+}
+function applyVisualPreset(spec,rows=raw,meta=rows===raw?model:{}){
+  const preset=recommendedVisualPreset(rows,meta,spec.type),axisChanged=spec.x!==preset.x||String(spec.bucket||"")!==preset.bucket;
+  Object.assign(spec,preset);spec.axisManual=false;spec.aggManual=false;if(axisChanged)delete spec.pointFilter;return spec;
 }
 function changeVisualMetric(s,y,rows=raw,meta=rows===raw?model:{}){
   if(s.y===y)return;
-  s.y=y;if(!meta?.m?.[y])s.agg=recommendedAgg(y,rows,meta);
+  s.y=y;if(!meta?.m?.[y])s.agg=recommendedAgg(y,rows,meta);s.aggManual=false;
 }
 const isRatioMetric=(s,rows=raw,meta=rows===raw?model:{})=>!meta?.m?.[s.y]&&!["count","countd"].includes(s.agg)&&columnMetadata(s.y,rows,meta).ratio;
 const measures=()=>numeric().filter(c=>!isId(c)&&!mostly(c,day)).sort((a,b)=>/ยอด|ขาย|กำไร|sales|profit/i.test(b)-/ยอด|ขาย|กำไร|sales|profit/i.test(a));
+function suggestionKey(p){return JSON.stringify([p.type,p.x,p.y,p.agg,p.series||"",p.bucket||""])}
+function suggestionPlaced(p,visuals=specs){const key=suggestionKey(p);return visuals.some(s=>s.suggestionKey===key||suggestionKey(s)===key)}
 function suggest(){
-  const m=measures(),date=cols.find(c=>mostly(c,day)||raw.every(r=>MONTHS.includes(String(r[c]))));
-  const cats=cols.filter(c=>c!==date&&!m.includes(c)&&!isId(c)).map(c=>[c,new Set(raw.map(r=>r[c])).size]).filter(p=>p[1]>1&&p[1]<=30);
-  const list=[],add=(x,y,type,extra={})=>list.push({x,y,type,agg:recommendedAgg(y),...extra});
-  if(date&&m[0])add(date,m[0],"line",mostly(date,day)?{bucket:"month"}:{});
-  cats.slice(0,2).forEach(([c],i)=>{const y=m[i]||m[0];if(y)add(c,y,"hbar",{sort:"value"})});
-  const small=cats.find(p=>p[1]<=6);
-  if(small&&m[0]&&!isRate(m[0])&&raw.every(r=>!(num(r[m[0]])<0)))add(small[0],m[0],"doughnut");
-  if(!list.length&&cats[0])list.push({x:cats[0][0],y:cats[0][0],type:"bar",agg:"count"});
+  const list=[],names=cols.filter(c=>!(model.h||[]).includes(c)),meta=names.map(c=>({c,...columnMetadata(c)}));
+  const cats=meta.filter(m=>m.semanticType==="category").map(m=>[m.c,new Set(raw.map(r=>cellKey(r[m.c]))).size]).filter(p=>p[1]>1&&p[1]<=30).sort((a,b)=>a[1]-b[1]);
+  const dates=meta.filter(m=>m.dataType==="date"),preset=recommendedVisualPreset(raw,model);
+  const metrics=meta.filter(m=>m.dataType==="numeric"&&m.semanticType!=="identifier").map(m=>m.c);
+  const first=preset.y,add=(x,y,type,extra={})=>{if(!x||!y)return;const p={x,y,type,agg:recommendedAgg(y),...extra};if(!list.some(s=>suggestionKey(s)===suggestionKey(p)))list.push(p)};
+  if(dates[0]&&first)add(dates[0].c,first,"line",{bucket:"month"});
+  cats.slice(0,2).forEach(([c],i)=>add(c,i===0?first:metrics.find(m=>m!==first)||first,"hbar",{sort:"value"}));
+  const small=cats.find(p=>p[1]<=6),additive=first&&recommendedAgg(first)==="sum"&&raw.every(r=>!(num(r[first])<0));
+  if(small&&additive)add(small[0],first,"doughnut");
+  if(cats.length>1&&cats[1][1]<=12&&additive)add(cats[0][0],first,"stackcol100",{series:cats[1][0]});
+  if(!list.length&&preset.x&&preset.y)add(preset.x,preset.y,"bar",{bucket:preset.bucket});
   return list;
 }
+const aggregationLabel=agg=>({avg:"ค่าเฉลี่ย",sum:"ผลรวม",count:"จำนวนแถว",countd:"นับไม่ซ้ำ",min:"ต่ำสุด",max:"สูงสุด"})[agg]||"คำนวณ";
 function showSuggest(){
-  const list=suggest(),name={line:"เส้น",hbar:"แท่งแนวนอน",doughnut:"โดนัท",bar:"แท่ง"};
-  $("ideas").replaceChildren(...list.map(p=>el("button",{textContent:`+ ${p.agg==="count"?"จำนวนแถว":({avg:"ค่าเฉลี่ย ",countd:"นับไม่ซ้ำ ",sum:"ผลรวม "}[p.agg]||"ผลรวม ")+p.y} ตาม ${p.x} (${name[p.type]})`,
-    onclick:()=>addReportChart(p)})));
-  if(!list.length)$("ideas").textContent="ยังไม่พบคอลัมน์ที่เหมาะจะแนะนำ";
+  const host=$("ideas");if(!host)return;
+  const list=suggest(),name={line:"เส้น",hbar:"แท่ง",doughnut:"โดนัท",bar:"แท่ง",stackcol100:"ซ้อน 100%"};
+  host.replaceChildren(...list.map(p=>{const placed=suggestionPlaced(p),button=el("button",{type:"button",className:"report-suggestion",disabled:placed,title:placed?"วางแล้วใน Report นี้":"เพิ่มกราฟตามคำแนะนำ"});const metaLine=el("span",{className:"report-suggestion-meta"});metaLine.append(el("span",{className:"report-suggestion-badge",textContent:name[p.type]}),el("span",{textContent:placed?"วางแล้ว":"+ เพิ่ม"}));button.append(el("span",{className:"report-suggestion-title",textContent:(p.agg==="count"?"จำนวนแถว":aggregationLabel(p.agg)+" "+p.y)+" ตาม "+p.x}),metaLine);button.onclick=()=>{if(!suggestionPlaced(p))addReportChart(p,suggestionKey(p))};return button}));
+  if(!list.length)host.textContent="ยังไม่พบคอลัมน์หมวดหมู่หรือวันที่ที่เหมาะจะแนะนำ";
 }
 const db=new Promise((ok,no)=>{const q=indexedDB.open("mini-bi",2);q.onupgradeneeded=()=>{const d=q.result;for(const n of["files","canvas"])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:"name"})};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
 const store=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction("files",mode),q=fn(t.objectStore("files"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
@@ -372,6 +406,19 @@ function seriesWarning(s,rows=raw,ctx){
   if(new Set(rows.map(r=>cellKey(r[s.series]))).size<2)return "มีเพียงกลุ่มเดียวหลังกรอง: แท่งที่มีค่าไม่เป็นศูนย์อาจเป็น 100%";
   return "";
 }
+function visualWarnings(s,rows=raw,ctx){
+  const sourceRows=ctx?.rows||raw,meta=ctx?.model||model,metric=columnMetadata(s.y,sourceRows,meta),axis=columnMetadata(s.x,sourceRows,meta),messages=[];
+  if(!meta?.m?.[s.y]){
+    if(["percent","rate"].includes(metric.semanticType)&&s.agg==="sum")messages.push("ผลรวมของ % หรืออัตราอาจทำให้ตีความผิด แนะนำค่าเฉลี่ย");
+    if(metric.semanticType==="identifier"&&!["count","countd"].includes(s.agg))messages.push("คอลัมน์รหัสเหมาะกับการนับจำนวนหรือนับไม่ซ้ำ");
+    else if(metric.dataType!=="numeric"&&!["count","countd"].includes(s.agg))messages.push("ค่าไม่ใช่ตัวเลข แนะนำการนับจำนวน");
+  }
+  if(axis.semanticType==="identifier")messages.push("แกนเป็นรหัส อาจมีหมวดหมู่มาก แนะนำข้อความหรือวันที่");
+  else if(axis.dataType==="numeric"&&["line","area","radar"].includes(s.type))messages.push("แกนตัวเลขต่อเนื่องอาจอ่านยาก ลองเลือกวันที่หรือหมวดหมู่");
+  if(s.series&&s.series===s.x&&!SPLIT.includes(s.type))messages.push("แยกตามซ้ำกับแกน แต่ยังคงการตั้งค่าไว้");
+  const series=seriesWarning(s,rows,ctx);if(series)messages.push(series);
+  return messages;
+}
 const displayMode=s=>isStack100(s)?"stack100":(["total","max"].includes(s.displayMode)?s.displayMode:"actual");
 const displayModes=[["actual","ค่าจริง"],["total","% of Total — เทียบผลรวม"],["max","% of Max — เทียบค่าสูงสุด"]];
 const targetKey=s=>displayMode(s)==="total"?"targetTotal":displayMode(s)==="max"?"targetMax":"target";
@@ -514,17 +561,19 @@ function installChartTooltip(){
 if(typeof Chart!=="undefined"&&Chart.Tooltip?.positioners)installChartTooltip();
 
 function percentTooltip(mode,actual,s,sourceCtx){
-  const rate=s&&isRatioMetric(s,sourceCtx?.rows||raw,sourceCtx?.model||model),callbacks={};
-  if(mode!=="actual"||rate)callbacks.label=ctx=>{
-    const raw=actual[ctx.datasetIndex]?.data[ctx.dataIndex],v=ctx.raw,caption=ctx.dataset.label?ctx.dataset.label+": ":"";
-    if(mode==="actual")return caption+ratioFormat(v);
-    return caption+valueFormat(v)+(Number.isFinite(v)?"%":"")+(Number.isFinite(raw)?" (ค่าจริง "+(rate?ratioFormat(raw):valueFormat(raw))+")":"");
+  const meta=sourceCtx?.model||model,rate=s&&isRatioMetric(s,sourceCtx?.rows||raw,meta),callbacks={};
+  callbacks.label=ctx=>{
+    const original=actual[ctx.datasetIndex]?.data[ctx.dataIndex],v=ctx.raw;
+    const metric=meta?.m?.[s.y]?s.y:s.agg==="count"?"จำนวนแถว":aggregationLabel(s.agg)+" "+s.y;
+    const series=actual[ctx.datasetIndex]?.name,category=circularShareTypes.includes(s?.type)?ctx.label:"",caption=[category,series,metric].filter(Boolean).join(" · ")+": ";
+    if(mode==="actual")return caption+(rate?ratioFormat(v):valueFormat(v));
+    return caption+valueFormat(v)+(Number.isFinite(v)?"%":"")+(Number.isFinite(original)?" (ค่าจริง "+(rate?ratioFormat(original):valueFormat(original))+")":"");
   };
   if(circularShareTypes.includes(s?.type))callbacks.afterLabel=ctx=>{
     const share=chartCircularShares(ctx.chart,ctx.datasetIndex)[ctx.dataIndex];
     return Number.isFinite(share)?"ส่วนแบ่ง "+circularShareText(share):"";
   };
-  return Object.keys(callbacks).length?{callbacks}:{};
+  return {callbacks};
 }
 // Summarize the currently selected plot. Calculate its overall metric directly on
 // filtered rows (never add averages, distinct counts or ratios from individual groups).
@@ -583,7 +632,7 @@ function draw(){
   
   ro.disconnect();charts.forEach(c=>c.destroy());charts=[];chartViews.clear();$("grid").replaceChildren();
   specs.forEach((s,i)=>{
-    const card=el("div",{className:"card",tabIndex:0}),head=el("div",{className:"head"}),set=el("div",{className:"set"}),box=el("div",{className:"box"}),cv=el("canvas"),name=el("input",{className:"title",ariaLabel:"ชื่อกราฟ",value:s.title||""}),warn=el("div",{role:"status"}),grip=el("span",{className:"grip",textContent:"⠿",title:"ลากเพื่อย้าย"});
+    const card=el("div",{className:"card",tabIndex:0}),head=el("div",{className:"head"}),set=el("div",{className:"set"}),box=el("div",{className:"box"}),cv=el("canvas"),name=el("input",{className:"title",ariaLabel:"ชื่อกราฟ",value:s.title||""}),warn=el("div",{role:"status",className:"visual-soft-warning"}),grip=el("span",{className:"grip",textContent:"⠿",title:"ลากเพื่อย้าย"});
     card.dataset.chartId=s.chartId;
     head.append(grip,name);
     if(specs.length>1)head.append(el("button",{textContent:"ลบ",className:"btn-subtle btn-danger-text",onclick:()=>removeReportChart(s.chartId)}));
@@ -610,19 +659,17 @@ function draw(){
       card._singleSeries=sets[0]?.name===null;
       const type=[...HB,...ST,"bar"].includes(s.type)?"bar":s.type==="area"?"line":s.type,soft=s.type==="area"||s.type==="radar";
       const palette=["#118DFF","#12239E","#E66C37","#6B007B","#E044A7","#744EC2","#D9B300","#D64550","#01B8AA","#374649","#FD625E","#F2C80F"];
-      warn.textContent=!model.m[s.y]&&!["count","countd"].includes(s.agg)&&!numeric().includes(s.y)?`"${s.y}" ไม่ใช่คอลัมน์ตัวเลข ให้เปลี่ยนคอลัมน์ค่า หรือใช้จำนวนแถว`:"";
+      warn.textContent=visualWarnings(s,d).join(" · ");
       const bad=mostly(s.x,day)?d.filter(r=>!day(r[s.x])).length:0;
-      if(!model.m[s.y]&&["sum","avg","min","max"].includes(s.agg)&&isId(s.y))warn.textContent=`"${s.y}" น่าจะเป็นรหัสหรือปี ไม่เหมาะกับการคำนวณนี้ แนะนำใช้นับไม่ซ้ำ`;
-      else if(!model.m[s.y]&&s.agg==="sum"&&isRate(s.y))warn.textContent=`"${s.y}" เป็นราคาต่อหน่วยหรืออัตรา แนะนำใช้ค่าเฉลี่ย`;
       const invalid=!model.m[s.y]&&["sum","avg","min","max"].includes(s.agg)?d.filter(r=>!blank(r[s.y])&&!Number.isFinite(num(r[s.y]))).length:0;
       if(invalid)warn.textContent+=" มี "+invalid+" แถวที่ไม่ใช่ตัวเลข (ไม่นำมาคำนวณ)";
       if(bad)warn.textContent+=" มี "+bad+" แถวที่อ่านวันที่ไม่ได้";
-      if(seriesMessage)warn.textContent+=" "+seriesMessage;
       if(meta.mixed&&!["count","countd"].includes(s.agg))warn.textContent+=" มีทั้งค่าที่มีและไม่มี %: ตัวเลขที่ไม่มี % จะใช้เป็นอัตราส่วนตามค่าจริง (0.15 = 15%)";
       if(warning)warn.textContent+=" "+warning;
       if(mode==="stack100"&&hasNegative)warn.textContent+=" กราฟ 100% ที่มีค่าติดลบคิดสัดส่วนจากผลรวมค่าสัมบูรณ์";
       if(model.m[s.y]){try{measure(s.y,flt(s),d)}catch(e){warn.textContent+=" สูตร "+s.y+": "+e.message}}
       if(pie&&hasNegative)warn.textContent+=" กราฟวงกลมไม่รองรับสัดส่วนติดลบ แนะนำใช้กราฟแท่ง";
+      warn.hidden=!warn.textContent.trim();
       chart=charts[i]=new Chart(cv,{type,data:{labels,datasets:plottedSets.map((g,k)=>{const c=g.name===null?color:palette[k];
           return {label:g.name===null?(s.title||auto):g.name||"(ว่าง)",data:g.data,...(pie?{}:{backgroundColor:soft?c+"55":c,borderColor:c,fill:soft,tension:.3})}}).concat(refLines(s,sets,labels))},
         options:{maintainAspectRatio:false,onClick:(e,hit)=>{if(hit.length){if(hit[0].datasetIndex>=sets.length)return;const v=labels[hit[0].index],axis=s.x,period=s.bucket,project=current;if(v!==undefined)setTimeout(()=>{if(current===project&&isCurrentChart(card,s)&&s.x===axis&&s.bucket===period){pick(s.chartId);if(toggleChartPoint(s,v)){paint();syncChartFilterButton()}}})}},indexAxis:HB.includes(s.type)?"y":"x",scales:chartScales(s,mode),
@@ -631,14 +678,14 @@ function draw(){
     const field=(text,key,list)=>{
       const l=el("label",{textContent:text}),q=el("select");
       q.append(...list.filter(([v])=>!["x","y","series"].includes(key)||vis(v)||v===s[key]).map(([v,t])=>el("option",{value:v,textContent:t})));
-      q.value=s[key]||list[0][0];q.onchange=()=>{if(!isActiveChart(card,s))return;const changed=s[key]!==q.value;if(key==="y"&&changed)changeVisualMetric(s,q.value);else s[key]=q.value;if(key==="x"&&changed)delete s.bucket;paint();if(changed&&["x","y","agg","series","type"].includes(key))mountPane()};
+      q.value=s[key]||list[0][0];q.onchange=()=>{if(!isActiveChart(card,s))return;const changed=s[key]!==q.value;if(key==="y"&&changed)changeVisualMetric(s,q.value);else s[key]=q.value;if(key==="x"&&changed){delete s.bucket;delete s.pointFilter;s.axisManual=true}if(key==="agg"&&changed)s.aggManual=true;paint();if(changed)showSuggest();if(changed&&["x","y","agg","series","type"].includes(key))mountPane()};
       l.dataset.k=key;l.append(q);set.append(l);
     };
-    const same=a=>a.map(c=>[c,c]);
+    const same=a=>a.map(c=>columnOption(c));
     field("แกน","x",same(cols));
     field("ค่า","y",same(cols));
     {const q=set.lastElementChild.querySelector("select"),m=measures();
-      const grp=(label,list)=>{const g=el("optgroup",{label});g.append(...list.filter(c=>vis(c)||c===s.y).map(c=>el("option",{value:c,textContent:c})));return g};
+      const grp=(label,list)=>{const g=el("optgroup",{label});g.append(...list.filter(c=>vis(c)||c===s.y).map(c=>el("option",{value:c,textContent:model.m[c]?c+" [DAX]":columnOption(c)[1]})));return g};
       q.replaceChildren(grp("ตัวเลขที่รวมได้",m),grp("คอลัมน์อื่นๆ",cols.filter(c=>!m.includes(c))),grp("เมชเชอร์ (DAX)",Object.keys(model.m)));q.value=s.y;}
     field("คำนวณ","agg",[["sum","ผลรวม"],["avg","ค่าเฉลี่ย"],["count","จำนวนแถว"],["countd","นับไม่ซ้ำ"],["min","ต่ำสุด"],["max","สูงสุด"]]);
     const aggHint=el("span",{className:"visual-display-hint"});aggHint.dataset.aggHint="";set.lastElementChild.append(aggHint);
@@ -732,4 +779,5 @@ matchMedia("(max-width: 1000px)").addEventListener("change",()=>{if(presenting()
 $("exit").onclick=()=>setPresent(false);
 $("reset").onclick=()=>{specs.forEach(p=>delete p.pos);draw();queueSave()};
 addEventListener("keydown",e=>{if(e.key==="Escape"&&presenting())setPresent(false)});
+
 

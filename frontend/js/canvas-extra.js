@@ -39,8 +39,8 @@ async function cvImportFiles(files){
       const source=wb.Sheets[sheet],rows=XLSX.utils.sheet_to_json(source,{defval:""}).filter(r=>Object.values(r).some(v=>v!==""));
       for(const row of rows)for(const k in row)if(row[k] instanceof Date){const t=row[k];row[k]=day(t.getFullYear()+"-"+(t.getMonth()+1)+"-"+t.getDate())}
       if(!rows.length)continue;
-      const name=unique(sheet===wb.SheetNames[0]?file.name:file.name+" ["+sheet+"]"),meta={m:{},c:{},t:{},r:[],h:[],d:[],percentColumns:sheetPercentColumns(source,rows)},names=schemaColumns(rows),y=names.find(c=>columnMetadata(c,rows,meta).dataType==="numeric")||names[0],x=names.find(c=>c!==y)||names[0];
-      const spec={chartId:newChartId(),x,y,agg:recommendedAgg(y,rows,meta),type:"bar",title:""};
+      const name=unique(sheet===wb.SheetNames[0]?file.name:file.name+" ["+sheet+"]"),meta={m:{},c:{},t:{},r:[],h:[],d:[],percentColumns:sheetPercentColumns(source,rows)},names=schemaColumns(rows),preset=recommendedVisualPreset(rows,meta,"bar");
+      const spec={chartId:newChartId(),...preset,x:preset.x||names[0],type:"bar",title:""};
       await store("readwrite",o=>o.put({name,time:Date.now(),rows,model:meta,specs:[spec],kpi:[],filterScope:"visual",search:"",dedupe:false,filters:{}}));added.push(name);
     }
   }catch(err){errors.push(file.name)}
@@ -103,3 +103,4 @@ async function cvDraw(it,host,sourceCtx){
     data:{labels:r.points.map(p=>p[0]||"(ว่าง)"),datasets:[{label:label+(r.more?` (แสดง ${r.points.length} อันดับแรก)`:""),data:r.points.map(p=>p[1]),backgroundColor:bg,borderColor:pie?"#fff":color,fill:s.type==="area",tension:.3}]},
     options:{maintainAspectRatio:false,color:"#444",indexAxis:s.type==="hbar"?"y":"x",font:font?{family:font}:{},scales:ratio&&!["pie","doughnut"].includes(s.type)?{[s.type==="hbar"?"x":["radar","polarArea"].includes(s.type)?"r":"y"]:{ticks:{callback:v=>ratioFormat(Number(v))}}}:{},plugins:{legend:{display:pie||!!r.more},tooltip:ratio?{callbacks:{label:ctx=>fmt(ctx.raw)}}:{}}}});
 }
+
