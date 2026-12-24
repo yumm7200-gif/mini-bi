@@ -14,14 +14,14 @@ const isPie=t=>["pie","doughnut","polarArea"].includes(t),horizontal=t=>["hbar",
 const themeButtons=[...document.querySelectorAll("[data-theme-choice]")];
 function theme(t){if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;else delete document.documentElement.dataset.theme;themeButtons.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.themeChoice===t)))}
 themeButtons.forEach(b=>b.onclick=()=>theme(b.dataset.themeChoice));theme("light");
-let doc=null,meta=null,page=0,active=null,charts=[],expiryTimer=null,pollTimer=null,lockTimer=null,opening=false,filters=new Map();
+let doc=null,meta=null,page=0,active=null,charts=[],expiryTimer=null,pollTimer=null,lockTimer=null,opening=false,filters=new Map(),filterToken="",slicerPending=new Map(),slicerCommitted=new Map();
 const gate=$("sv-gate"),view=$("sv-view"),form=$("sv-password-form"),password=$("sv-password"),status=$("sv-password-status"),stage=$("sv-stage");
 async function request(suffix="",body){
   const r=await fetch(API+"/api/share/"+id+suffix,{method:body===undefined?"GET":"POST",cache:"no-store",credentials:"omit",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),referrerPolicy:"no-referrer"}),j=await r.json().catch(()=>({}));
   if(!r.ok)throw Object.assign(Error(j.message||"เชื่อมต่อไม่สำเร็จ"),{status:r.status,retryAfter:j.retryAfter,remaining:j.attemptsRemaining});return j;
 }
 function dispose(){charts.forEach(c=>c.destroy());charts=[];stage.replaceChildren()}
-function block(title,description,retry=false){if(isFull())exitFull();viewerInk.reset();clearTimeout(expiryTimer);clearInterval(pollTimer);clearInterval(lockTimer);dispose();doc=null;meta=null;filters.clear();password.value="";password.disabled=false;$("sv-unlock").disabled=false;password.type="password";view.hidden=true;gate.hidden=false;form.hidden=true;$("sv-retry").hidden=!retry;$("sv-gate-title").textContent=title;$("sv-gate-description").textContent=description;document.title="Mini BI — ดูงานนำเสนอ"}
+function block(title,description,retry=false){$("sv-slicer-dialog")?.close();if(isFull())exitFull();viewerInk.reset();clearTimeout(expiryTimer);clearInterval(pollTimer);clearInterval(lockTimer);dispose();doc=null;meta=null;filterToken="";slicerPending.clear();slicerCommitted.clear();filters.clear();password.value="";password.disabled=false;$("sv-unlock").disabled=false;password.type="password";view.hidden=true;gate.hidden=false;form.hidden=true;$("sv-retry").hidden=!retry;$("sv-gate-title").textContent=title;$("sv-gate-description").textContent=description;document.title="Mini BI — ดูงานนำเสนอ"}
 function unavailable(){block("ลิงก์ไม่สามารถเปิดได้","ลิงก์หมดอายุ ถูกปิด หรือไม่พบลิงก์ กรุณาติดต่อผู้ส่ง")}
 async function init(){
   if(!id)return unavailable();
@@ -33,7 +33,7 @@ function lockFor(seconds){clearInterval(lockTimer);const end=Date.now()+Math.max
 async function open(p){
   if(opening)return;opening=true;$("sv-unlock").disabled=true;status.textContent="กำลังตรวจสอบ…";
   try{const response=await request("/open",p?{password:p}:{});password.value="";password.type="password";$("sv-show-password").textContent="แสดง";if(response.snapshot?.version!==1||!Array.isArray(response.snapshot.pages)||!response.snapshot.pages.length||!Array.isArray(response.snapshot.size))throw Error("ข้อมูลพรีเซนต์ไม่สมบูรณ์");if(response.expiresAt&&new Date(response.expiresAt).getTime()<=Date.now())return unavailable();
-    doc=response.snapshot;meta=response;delete meta.snapshot;page=0;active=null;filters.clear();form.hidden=true;gate.hidden=true;view.hidden=false;$("sv-title").textContent=response.title||"งานนำเสนอ";document.title="Mini BI — "+$("sv-title").textContent;
+    doc=response.snapshot;filterToken=response.filterToken||"";meta=response;delete meta.snapshot;delete meta.filterToken;slicerPending.clear();slicerCommitted.clear();page=0;active=null;filters.clear();form.hidden=true;gate.hidden=true;view.hidden=false;$("sv-title").textContent=response.title||"งานนำเสนอ";document.title="Mini BI — "+$("sv-title").textContent;
     $("sv-expiry").textContent=response.expiresAt?"หมดอายุ "+new Date(response.expiresAt).toLocaleString("th-TH"):"ไม่กำหนดวันหมดอายุ";
     $("sv-pages").replaceChildren(...doc.pages.map((_,i)=>el("option",{value:String(i),textContent:"หน้า "+(i+1)+" / "+doc.pages.length})));render();watch();
   }catch(e){password.value="";if([404,410].includes(e.status))unavailable();else if(e.status===429&&meta?.requiresPassword){form.hidden=false;lockFor(e.retryAfter)}else if(meta?.requiresPassword){form.hidden=false;status.textContent=e.message+(Number.isInteger(e.remaining)?" · เหลือ "+e.remaining+" ครั้ง":"");password.focus()}else block("เปิดงานนำเสนอไม่ได้",e.message,true)}
@@ -87,6 +87,37 @@ function chooseFilter(chartId,index,toggle=false){active=chartId;if(index==null|
 $("sv-category-select").onchange=e=>chooseFilter(active,e.target.value===""?null:Number(e.target.value));$("sv-clear").onclick=()=>chooseFilter(active,null);
 function fit(){if(!doc)return;const [W,H]=doc.size,space=$("sv-workspace"),k=Math.min(space.clientWidth/Math.max(W,1),space.clientHeight/Math.max(H,1),isFull()?Infinity:1.8);if(!(k>0))return;const box=$("sv-sizer");box.style.width=W*k+"px";box.style.height=H*k+"px";Object.assign(stage.style,{width:W+"px",height:H+"px",transform:"scale("+k+")",background:color(doc.bg,"#ffffff")})}
 new ResizeObserver(fit).observe($("sv-workspace"));
+function slicerItems(index=page){return doc?.pages[index]?.items.filter(i=>i.t==="slicer")||[]}
+function slicerStatus(message){const n=$("sv-slicer-status");if(n)n.textContent=message}
+async function applySlicers(changes){
+  if(!doc||!filterToken)return;
+  const before=doc,index=page,list=slicerItems(index),revision=Symbol();
+  if(!slicerCommitted.has(index))slicerCommitted.set(index,list.map(i=>[i.id,i.slicer]));
+  for(const it of list)if(changes.has(it.id))it.slicer=changes.get(it.id);
+  slicerPending.set(index,revision);render();slicerStatus("กำลังกรองข้อมูล…");
+  const selections=Object.fromEntries(list.map(i=>[i.id,{values:i.slicer.values,min:i.slicer.min,max:i.slicer.max}]));
+  try{
+    const result=await request("/filter",{token:filterToken,page:index,selections});
+    if(doc!==before||slicerPending.get(index)!==revision)return;
+    for(const update of result.updates||[]){const target=doc.pages[index].items.find(i=>i.id===update.id);if(!target)continue;
+      if(update.chart&&target.chart){const old=target.chart.plot?.labels?.[filters.get(target.id)],next=update.chart.plot?.labels?.indexOf(old)??-1;if(filters.has(target.id)){if(next>=0)filters.set(target.id,next);else filters.delete(target.id)}target.chart=update.chart}
+      if(update.kpi&&target.kpi)target.kpi=update.kpi;
+    }
+    slicerCommitted.set(index,list.map(i=>[i.id,i.slicer]));slicerPending.delete(index);if(page===index){render();slicerStatus("")}
+  }catch(e){
+    if(doc!==before||slicerPending.get(index)!==revision)return;
+    if(e.status===410)return unavailable();if(e.status===401)return init();
+    for(const [id,state] of slicerCommitted.get(index)||[]){const it=list.find(i=>i.id===id);if(it)it.slicer=state}
+    slicerPending.delete(index);if(page===index){render();slicerStatus(e.message)}
+  }
+}
+function openSlicerPanel(){
+  const d=$("sv-slicer-dialog");if(!d)return;
+  d.replaceChildren(el("h2",{textContent:"ตัวกรองบนหน้านี้"}),BISlicer.button("ล้างทั้งหมด","clear",()=>applySlicers(new Map(slicerItems().map(i=>[i.id,BISlicer.reset(i.slicer)])))),el("div",{id:"sv-slicer-panel-list"}),el("button",{type:"button",textContent:"ปิด",onclick:()=>d.close()}));
+  renderSlicerPanel();if(!d.open)d.showModal();
+}
+function renderSlicerPanel(){const d=$("sv-slicer-panel-list");if(!d)return;d.replaceChildren(...slicerItems().map(i=>{const host=el("div");BISlicer.mount(host,i.slicer,i.options,next=>applySlicers(new Map([[i.id,next]])));return host}))}
+$("sv-slicer-tools").onclick=openSlicerPanel;
 function filteredPlot(item){
   const p=item.chart.plot,index=filters.get(item.id);if(index===undefined||!p.labels||index<0||index>=p.labels.length)return {...p,indices:p.labels.map((_,i)=>i)};
   const actual=p.actual.map(g=>({name:g.name,data:[g.data[index]??null]})),sets=p.sets.map(g=>({name:g.name,data:[g.data[index]??null]}));
@@ -101,8 +132,9 @@ function renderChart(d,item){
   const c=item.chart||{},title=el("div",{className:"sv-chart-title",textContent:text(c.title)||"กราฟ"}),host=el("div",{className:"sv-plot"});d.classList.add("sv-chart");title.style.color=color(item.tc);title.style.fontSize=number(item.tfs,14,8,80)+"px";d.append(title,el("div",{className:"sv-source",textContent:text(c.file)}),host);
   if(c.error||!c.type){host.append(el("div",{className:"sv-message",textContent:c.error||"ไม่พบข้อมูลกราฟ"}));return}
   if(c.type==="card"){const value=el("div",{className:"sv-card-value",textContent:text(c.value)});value.style.fontSize=Math.max(18,Math.min(item.h*.35,item.w*.14))+"px";value.style.color=color(c.color,"#118dff");host.append(value);return}
-  if(["table","rawtable"].includes(c.type)){table(host,c);return}if(!window.Chart||!c.plot){host.textContent="ไม่สามารถโหลดกราฟได้";return}
+  if(["table","rawtable"].includes(c.type)){if(!c.table?.length)host.textContent="ไม่พบข้อมูล";else table(host,c);return}if(!window.Chart||!c.plot){host.textContent="ไม่สามารถโหลดกราฟได้";return}
   const p=filteredPlot(item),type=horizontal(c.type)||stacked(c.type)||c.type==="bar"?"bar":c.type==="area"?"line":c.type,pie=isPie(c.type),soft=["area","radar"].includes(c.type),accent=color(c.color,"#118dff");
+  if(!p.labels.length)return host.textContent="ไม่พบข้อมูล";
   if(!["bar","line","pie","doughnut","radar","polarArea"].includes(type))return host.textContent="ไม่รองรับกราฟชนิดนี้";
   if(pie&&p.sets.some(g=>g.data.some(v=>v<0)))return host.textContent="กราฟวงกลมไม่รองรับค่าติดลบ";
   const cv=el("canvas");host.append(cv);
@@ -124,6 +156,7 @@ function object(it){
   const d=el("div",{className:"sv-object"});d.dataset.id=text(it.id);Object.assign(d.style,{left:number(it.x)+"px",top:number(it.y)+"px",width:number(it.w,0,0,10000)+"px",height:number(it.h,0,0,10000)+"px",opacity:number(it.op,1,0,1),fontFamily:fonts.includes(it.ff)?'"'+it.ff+'",sans-serif':""});
   if(it.t==="chart"){d.classList.add("sv-chart");d._render=()=>renderChart(d,it);d.tabIndex=0;d.onclick=()=>{active=it.id;controls()};d.onkeydown=e=>{if(e.key==="Enter")d.onclick()};return d}
   if(it.t==="kpi"){renderKpi(d,it);return d}
+  if(it.t==="slicer"){d.classList.add("sv-slicer");const host=el("div");d.append(host);BISlicer.mount(host,it.slicer,it.options,next=>applySlicers(new Map([[it.id,next]])));return d}
   if(it.t==="image"){if(typeof it.image==="string"&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(it.image))d.append(el("img",{src:it.image,alt:"ภาพประกอบ",draggable:false}));return d}
   if(it.t==="text"){const t=el("div",{className:"sv-text",textContent:text(it.text)});Object.assign(t.style,{fontSize:number(it.fs||8,8,8,300)+"px",color:color(it.color),fontWeight:it.bold?"700":"400",fontStyle:it.italic?"italic":"normal",textDecoration:[it.under?"underline":"",it.strike?"line-through":""].filter(Boolean).join(" "),textAlign:["left","center","right","justify"].includes(it.align)?it.align:"left",lineHeight:number(it.lh||1.3,1.3,.8,3),letterSpacing:number(it.ls,0,-5,30)+"px",background:color(it.back,"transparent")});d.style.height="auto";d.style.minHeight=number(it.h,0,0,10000)+"px";d.append(t);return d}
   if(["rect","ellipse","poly"].includes(it.t)){d.style.background=it.nofill?"transparent":color(it.fill,"#118dff");if(it.t==="poly")d.style.clipPath=shapes[it.shape]||"";else{d.style.border=number(it.sw,0,0,40)+"px solid "+color(it.stroke);d.style.borderRadius=it.t==="ellipse"?"50%":number(it.r,0,0,100)+"px"}return d}
@@ -136,6 +169,6 @@ function object(it){
   }
   return d;
 }
-function render(){if(!doc)return;dispose();fit();for(const item of current()){try{const node=object(item);stage.append(node);node._render?.()}catch{}}$("sv-pages").value=String(page);$("sv-prev").disabled=page===0;$("sv-next").disabled=page>=doc.pages.length-1;fit();controls();if(isFull())viewerInk.mount()}
+function render(){if(!doc)return;dispose();fit();for(const item of current()){try{const node=object(item);stage.append(node);node._render?.()}catch{}}$("sv-pages").value=String(page);$("sv-prev").disabled=page===0;$("sv-next").disabled=page>=doc.pages.length-1;fit();controls();$("sv-slicer-tools").hidden=!slicerItems().length;renderSlicerPanel();if(isFull())viewerInk.mount()}
 init();
 })();

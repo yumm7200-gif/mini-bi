@@ -1,6 +1,10 @@
 /* Public read-only presentation links. All credentials and snapshots remain
    server-side until a currently valid link has been opened successfully. */
 const crypto = require("node:crypto");
+const {validPrivate,filterPage,publicSnapshot}=require("./slicer-share");
+const sessionKey=process.env.SHARE_SESSION_SECRET||crypto.randomBytes(32);
+function shareToken(id,expires){const end=Math.min(Date.now()+12*3600000,expires?new Date(expires).getTime():Infinity),body=Buffer.from(JSON.stringify([id,end])).toString("base64url");return body+"."+crypto.createHmac("sha256",sessionKey).update(body).digest("base64url")}
+function checkToken(id,token){if(typeof token!=="string"||token.length>512)return false;try{const [body,signature,...rest]=token.split("."),expected=crypto.createHmac("sha256",sessionKey).update(body).digest(),got=Buffer.from(signature,"base64url");if(rest.length||got.length!==expected.length||!crypto.timingSafeEqual(got,expected))return false;const [target,end]=JSON.parse(Buffer.from(body,"base64url"));return target===id&&end>Date.now()}catch{return false}}
 const { promisify } = require("node:util");
 const scrypt = promisify(crypto.scrypt);
 const DURATIONS = Object.freeze({"5m":300,"10m":600,"15m":900,"30m":1800,"1h":3600,"5h":18000,"1d":86400,"3d":259200,"7d":604800,"15d":1296000,"never":null});
@@ -10,11 +14,11 @@ const validPassword = p => typeof p === "string" && p.length >= 6 && Buffer.byte
 const derive = (p,salt) => scrypt(p,Buffer.from(salt,"hex"),64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
 async function hashPassword(p){const salt=crypto.randomBytes(16).toString("hex");return {salt,hash:(await derive(p,salt)).toString("hex")}}
 async function passwordMatches(p,salt,hash){if(!validPassword(p)||!/^[a-f0-9]{32}$/.test(salt||"")||!/^[a-f0-9]{128}$/.test(hash||""))return false;return crypto.timingSafeEqual(await derive(p,salt),Buffer.from(hash,"hex"))}
-const allowedTypes = new Set(["chart","kpi","text","rect","ellipse","poly","line","arrow","connector","image"]);
+const allowedTypes = new Set(["chart","kpi","text","rect","ellipse","poly","line","arrow","connector","image","slicer"]);
 function validSnapshot(v){
   if(v?.version!==1||!Array.isArray(v.size)||v.size.length!==2||!v.size.every(n=>Number.isFinite(n)&&n>=1&&n<=10000)||!Array.isArray(v.pages)||!v.pages.length||v.pages.length>100)return false;
   let count=0;for(const page of v.pages){if(!Array.isArray(page?.items))return false;for(const item of page.items){if(!item||!allowedTypes.has(item.t)||typeof item.id!=="string"||item.id.length>100||++count>3000)return false;}}
-  return true;
+  return validPrivate(v);
 }
 function active(row,now=Date.now()){return !!row&&!row.revoked_at&&(!row.expires_at||new Date(row.expires_at).getTime()>now)}
 function metadata(row){return {id:row.id,title:row.title,requiresPassword:row.requires_password,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at}}
@@ -82,8 +86,17 @@ function setupShares(app,db,guard){
       // Snapshot selected only after verified password and fresh expiry check.
       const {rows:[data]}=await client.query("SELECT snapshot FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[row.id]);
       await client.query("COMMIT");if(!data?.snapshot)return unavailable(res);
-      res.json({...metadata(row),snapshot:data.snapshot});
+      res.json({...metadata(row),snapshot:publicSnapshot(data.snapshot),...(data.snapshot.slicerPrivate?{filterToken:shareToken(row.id,row.expires_at)}:{})});
     }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }));
+  // The token is scoped to this opened share, never grants editor/project access,
+  // and every query checks revocation and expiry again.
+  app.post("/api/share/:id/filter",express.json({limit:"256kb"}),route(async(req,res)=>{
+    const id=req.params.id,b=req.body||{};if(!ID.test(id))return unavailable(res);
+    if(!checkToken(id,b.token))return res.status(401).json({message:"เซสชันหมดอายุ กรุณาเปิดลิงก์ใหม่"});
+    const {rows:[row]}=await db.query("SELECT snapshot FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[id]);
+    if(!row?.snapshot)return unavailable(res);
+    try{res.json({updates:filterPage(row.snapshot,b.page,b.selections)})}catch{return res.status(400).json({message:"ตัวกรอง Slicer ไม่ถูกต้องหรือไม่สามารถคำนวณได้"})}
   }));
 }
 module.exports={setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
