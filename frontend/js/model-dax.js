@@ -84,7 +84,7 @@ function applyCols(){
   model.d.push(...Object.keys(model.c));cols=schemaColumns(raw);for(const [n,src] of Object.entries(model.c)){try{const t=parse(src),v=raw.map(row=>run(t,{f:[],rows:raw,row})??"");raw.forEach((r,i)=>r[n]=v[i]);cols=schemaColumns(raw)}catch(e){console.warn(n,e)}}cols=schemaColumns(raw)}
 function refresh(){
   cols=schemaColumns(raw);applyCols();
-  specs=specs.filter(p=>cols.includes(p.x)&&(cols.includes(p.y)||model.m[p.y]));
+  specs=specs.filter(p=>cols.includes(p.x)&&(p.agg==="ratio"||cols.includes(p.y)||model.m[p.y]));
   if(!specs.length)specs.push({x:cols[0],y:cols[0],agg:"count",type:"bar"});
   reconcileChartConfigs();
   kpi=kpi.filter(c=>cols.includes(c));
@@ -462,6 +462,11 @@ function mountPane(){
     parts.push(fld("หัวข้อ",ti));
   }
   parts.push(set);
+  const ratioSlot=el("div");const buildRatio=()=>ratioSlot.replaceChildren(ratioControls(s,raw,model,()=>{if(active())view.paint()},active));buildRatio();
+  const semanticChanged=()=>{if(!active())return;view.paint();buildRatio()};
+  parts.push(ratioSlot);
+  parts.push(semanticControls(s,raw,model,semanticChanged,active));
+
   if(vtab==="analytics"){
     if(!REFT.includes(s.type))parts.push(el("p",{textContent:"ใช้ได้กับคอลัมน์ คอลัมน์ซ้อน เส้น และพื้นที่"}));
     else{

@@ -57,6 +57,13 @@ assert.equal(find(d,n=>n.id==='cv-preview-filters').hidden,true);button(d,'ต�
 field('ค่า').value='margin';field('ค่า').onchange();assert.equal(field('คำนวณ').value,'avg');field('คำนวณ').value='sum';field('คำนวณ').onchange();
 field('แยกตาม').value='item';field('แยกตาม').onchange();await new Promise(r=>setTimeout(r,80));
 const warn=find(d,n=>n.className==='visual-soft-warning cv-preview-warning');assert(!warn.hidden);assert(warn.textContent.includes('ค่าเฉลี่ย'));assert(warn.textContent.includes('ซ้ำ'));assert.equal(button(d,'วางลงหน้ากระดาษ').disabled,false);
+const closeWarning=button(warn,'×');assert(closeWarning);closeWarning.onclick();assert(warn.hidden);
+field('ค่า').value='cost';field('ค่า').onchange();
+field('Semantic Type').value='non_additive';field('Semantic Type').onchange();field('Default Aggregation').value='avg';field('Default Aggregation').onchange();
+assert.equal(field('คำนวณ').value,'sum');
+field('คำนวณ').value='ratio';field('คำนวณ').onchange();field('ตัวตั้ง').value='cost';field('ตัวตั้ง').onchange();field('ตัวหาร').value='itemID';field('ตัวหาร').onchange();field('รูปแบบอัตราส่วน').value='percent';field('รูปแบบอัตราส่วน').onchange();
+await new Promise(r=>setTimeout(r,80));assert.equal(button(d,'วางลงหน้ากระดาษ').disabled,false);button(d,'วางลงหน้ากระดาษ').onclick();assert.equal(added.spec.agg,'ratio');assert.equal(added.spec.ratioMeasure.denominator,'itemID');assert.equal(added.spec.ratioMeasure.format,'percent');assert.equal(added.spec.semanticColumns[0].semanticType,'non_additive');assert.equal(added.spec.type,'stackcol100');
+previewNewChart('stackcol100');d=$('cv-chart-preview');
 button(d,'จัดค่าแนะนำให้').onclick();assert.equal(field('ค่า').value,'cost');assert.equal(field('คำนวณ').value,'sum');
 button(d,'วางลงหน้ากระดาษ').onclick();assert.equal(added.spec.type,'stackcol100');assert.equal(added.spec.chartId!==firstChart,true);assert.equal(JSON.stringify(pg()[1].spec),savedFirst);
 const length=pg().length;previewNewChart('line');d=$('cv-chart-preview');assert(d.open);assert(find(d,x=>x.className==='cv-preview-source').textContent==='b.xlsx');button(d,'ยกเลิก').onclick();assert.equal(pg().length,length);
