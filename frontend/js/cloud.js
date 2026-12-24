@@ -1,5 +1,6 @@
 /* ล็อกอินและบันทึกงานขึ้นคลาวด์ */
 (()=>{
+if(location.pathname==="/collab")return; // isolated, never restore/push personal projects here
 const API="https://mini-bi.onrender.com",LS=localStorage,token=()=>LS.getItem("mbToken");
 const raw=window.fetch.bind(window);
 window.fetch=(u,o={})=>String(u).startsWith(API)&&token()?raw(u,{...o,headers:{...o.headers,Authorization:"Bearer "+token()}}):raw(u,o);
@@ -9,6 +10,7 @@ const idb=async(name,mode,fn)=>{const d=await db;return new Promise((ok,no)=>{co
 const meta=()=>JSON.parse(LS.getItem("mbSync")||"{}"),setMeta=(n,m)=>LS.setItem("mbSync",JSON.stringify({...meta(),[n]:m}));
 const wipe=async()=>{clearTimeout(timer);current="";await idb("files","readwrite",o=>o.clear());await idb("canvas","readwrite",o=>o.clear());["mini-bi-last","mbSync","mbOwner"].forEach(k=>LS.removeItem(k))};
 const digest=async t=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t))),b=>b.toString(16).padStart(2,"0")).join("");
+const RECOVERY_PREFIX="__mini_bi_recovery_v1__";
 const CLOUD_PRESENTATION="__mini_bi_presentation_v1__",SHARED_KEY="\u0000mini-bi-combined";
 const endpoint=n=>"/api/projects/"+encodeURIComponent(n);
 const stableJSON=v=>JSON.stringify(v,(_,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
@@ -25,6 +27,7 @@ async function restore(){
   const hadLocal=local.length>0,remote=(await request("/api/projects")).projects||[];let prefs=null;
   for(const p of remote){
     const n=p.name,m=meta()[n]||{};
+    if(n.startsWith(RECOVERY_PREFIX))continue;
     if(n===CLOUD_PRESENTATION){
       const existing=await idb("canvas","readonly",o=>o.get(SHARED_KEY)),h=await docHash(existing?.doc);
       if(existing&&m.v===p.version)continue;
@@ -54,8 +57,35 @@ async function restore(){
   if(new URLSearchParams(location.search).get("board")==="shared")window.restoreCanvasBoardMode?.("shared");
   hydrated=true;restoreError="";
 }
-async function push(force=false){
-  await window.mbCloudReady;if(!hydrated)throw Error(restoreError||"กู้คืนงานไม่สำเร็จ กรุณารีเฟรช");
+// Compare the actual remote content before retrying a version conflict.
+async function writeProject(n,data,h,m,interactive=false){
+  const hashData=d=>n===CLOUD_PRESENTATION?docHash(d?.doc):fileHash(d.file,d.canvas);
+  try{return await request(endpoint(n),"PUT",{data,version:m.v||0})}catch(e){
+    if(e.status!==409)throw e;
+    const remote=await request(endpoint(n));
+    const rh=await hashData(remote.data);
+    if(rh===h)return {version:remote.version};
+    const previousMatches=rh===m.h||(n!==CLOUD_PRESENTATION&&m.h===await oldHash(remote.data.file,remote.data.canvas));
+    if(previousMatches)return await request(endpoint(n),"PUT",{data,version:remote.version});
+    if(!interactive)throw e;
+    const label=n===CLOUD_PRESENTATION?"แดชบอร์ดรวม":n;
+    if(!confirm("พบงานคนละฉบับบนคลาวด์: "+label+"\n\nต้องการบันทึกงานในเครื่องเป็นฉบับหลักหรือไม่? ระบบจะเก็บฉบับบนคลาวด์เดิมเป็นไฟล์สำรองในงานของฉันก่อน และจะไม่เขียนทับหากสำรองไม่สำเร็จ\n\nกด ยกเลิก เพื่อรักษาทั้งสองฉบับไว้โดยไม่เปลี่ยนแปลง"))throw e;
+    const backup={kind:"mini-bi-recovery-v1",originalName:n,version:remote.version,data:remote.data};
+    const bh=await digest(stableJSON(backup));
+    const backupName=RECOVERY_PREFIX+bh.slice(0,32)+" "+label.slice(0,110);
+    try{await request(endpoint(backupName),"PUT",{data:backup,version:0})}
+    catch(err){
+      if(err.status!==409)throw err;
+      const existing=await request(endpoint(backupName));
+      if(await digest(stableJSON(existing.data))!==bh)throw err;
+    }
+    // CAS still guards against an edit that appeared while the backup was saved.
+    return await request(endpoint(n),"PUT",{data,version:remote.version});
+  }
+}
+let lastProblem="";
+async function push(interactive=false){
+  await window.mbCloudReady;if(!hydrated&&interactive)await restore();if(!hydrated)throw Error(restoreError||"กู้คืนงานไม่สำเร็จ กรุณาลองใหม่");
   checkSession();await window.flushCanvas?.();
   let ok=true,problem="";
   const fail=(n,e)=>{ok=false;problem=n+": "+e.message+(e.status===409?" (มีงานฉบับอื่นในคลาวด์ — เก็บฉบับในเครื่องไว้แล้ว)":"")};
@@ -65,25 +95,26 @@ async function push(force=false){
       const canvas=await idb("canvas","readonly",o=>o.get(n)),data={file,canvas},h=await fileHash(file,canvas),m=meta()[n]||{};
       if(m.h===h)continue;
       if(m.h===await oldHash(file,canvas)){setMeta(n,{v:m.v,h});continue}
-      const r=await request(endpoint(n),"PUT",{data,version:m.v||0});setMeta(n,{v:r.version,h});
+      const r=await writeProject(n,data,h,m,interactive);setMeta(n,{v:r.version,h});
     }catch(e){fail(n,e)}
   }
   try{
     const shared=await idb("canvas","readonly",o=>o.get(SHARED_KEY)),m=meta()[CLOUD_PRESENTATION]||{},doc=shared?.doc??null,h=await docHash(doc);
-    if((doc||m.v)&&(m.h!==h||force)){
+    if((doc||m.v)&&m.h!==h){
       const prefs=window.canvasCloudState?.()||{};
       const data={kind:"mini-bi-presentation-v1",doc,lastFile:prefs.lastFile||LS.getItem("mini-bi-last")||"",route:prefs.route||"report",boardMode:prefs.boardMode||"shared"};
-      const r=await request(endpoint(CLOUD_PRESENTATION),"PUT",{data,version:m.v||0});setMeta(CLOUD_PRESENTATION,{v:r.version,h});
+      const r=await writeProject(CLOUD_PRESENTATION,data,h,m,interactive);setMeta(CLOUD_PRESENTATION,{v:r.version,h});
     }
   }catch(e){fail("แดชบอร์ดรวม",e)}
-  state.textContent=ok?"☁ บันทึกแล้ว":"☁ "+problem;return ok;
+  lastProblem=problem;state.textContent=ok?"☁ บันทึกแล้ว":"☁ "+problem;return ok;
 }
-const sync=(force=false)=>busy||=(token()?push(force):Promise.resolve(false)).catch(e=>{state.textContent="☁ "+e.message;return false}).finally(()=>busy=null);
+const sync=(interactive=false)=>busy||=(token()?push(interactive):Promise.resolve(false)).catch(e=>{lastProblem=e.message;state.textContent="☁ "+e.message;return false}).finally(()=>busy=null);
+async function manualSync(){if(busy)await busy;return sync(true)}
 function gate(){location.replace("/login.html")}
 async function flushForNavigation(){
   if(current){clearTimeout(timer);if(!await save())throw Error("บันทึกไฟล์ในเครื่องไม่สำเร็จ")}
   await window.flushCanvas?.();if(busy)await busy;
-  if(!await sync(true))throw Error("ยังบันทึกงานขึ้นคลาวด์ไม่ได้ งานยังอยู่ในเครื่อง กรุณาลองใหม่");
+  if(!await sync(true))throw Error("ยังบันทึกงานขึ้นคลาวด์ไม่ได้ งานยังอยู่ในเครื่อง\n"+(lastProblem||"กรุณาลองใหม่"));
 }
 async function mine(){
   if(navigating)return;navigating=true;document.body.inert=true;
@@ -133,7 +164,7 @@ const icons={
 };
 const railButton=(title,path,onclick)=>el("button",{type:"button",title,ariaLabel:title,innerHTML:railIcon(path),onclick});
 const bar=el("aside",{id:"mbbar",ariaLabel:"บัญชีและงาน"});
-const cloud=railButton("ตรวจสอบการบันทึก",icons.cloud,()=>sync());
+const cloud=railButton("ตรวจสอบการบันทึก",icons.cloud,()=>manualSync());
 window.openMySheets=()=>{closeProfile();return mine()};
 const projects=railButton("งานของฉัน",icons.folder,window.openMySheets);
 const profile=railButton("โปรไฟล์ ("+user+")",icons.user,()=>toggleProfile());

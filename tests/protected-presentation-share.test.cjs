@@ -4,16 +4,18 @@ const src=fs.readFileSync('api/shares.js','utf8'),server=fs.readFileSync('api/se
 const snapshot={version:1,size:[1280,720],bg:'#fff',pages:[{items:[{t:'text',id:'hello',text:'Private presentation'}]}]};
 const owner='owner1',records=new Map(),calls=[],routes=new Map();
 let now=Date.now();
-const safeMeta=r=>({id:r.id,title:r.title,created_at:r.created_at,requires_password:r.requires_password,expires_at:r.expires_at,revoked_at:r.revoked_at});
+const safeMeta=r=>({mode:r.snapshot?.kind==="mini-bi-collab-v1"?"edit":"view",id:r.id,title:r.title,created_at:r.created_at,requires_password:r.requires_password,expires_at:r.expires_at,revoked_at:r.revoked_at});
 const db={query:async(q,args=[])=>{
   calls.push({q,args});const row=records.get(args[0]);
   if(q.startsWith('SELECT 1 FROM app.presentation_shares')||/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(q))return {rows:[]};
   if(q.startsWith('SELECT count'))return {rows:[{n:0}]};
   if(q.startsWith('INSERT INTO')){const [id,owner_id,title,serialized,requires_password,password_salt,password_hash,secs]=args,r={id,owner_id,title,snapshot:JSON.parse(serialized),requires_password,password_salt,password_hash,created_at:new Date(now),expires_at:secs===null?null:new Date(now+secs*1000),revoked_at:null,failed_attempts:0,attempt_started_at:null,locked_until:null};records.set(id,r);return {rows:[safeMeta(r)]}}
   if(q.includes('WHERE owner_id=$1 ORDER BY'))return {rows:[...records.values()].filter(r=>r.owner_id===args[0]).map(safeMeta)};
-  if(q.startsWith('UPDATE')&&q.includes('revoked_at=COALESCE')){const r=records.get(args[1]);if(!r||r.owner_id!==args[0])return {rows:[]};r.revoked_at=new Date(now);r.snapshot=r.password_salt=r.password_hash=null;return {rows:[safeMeta(r)]}}
+  if(q.startsWith('UPDATE')&&q.includes('revoked_at=COALESCE')){const r=records.get(args[1]);if(!r||r.owner_id!==args[0])return {rows:[]};r.revoked_at=new Date(now);if(r.snapshot?.kind!=="mini-bi-collab-v1")r.snapshot=null;r.password_salt=r.password_hash=null;return {rows:[safeMeta(r)]}}
+  if(q.startsWith("UPDATE app.presentation_shares SET snapshot=$2")){if(!row||!active(row,now))return {rows:[]};row.snapshot=JSON.parse(args[1]);return {rows:[{id:row.id}]}}
+  if(q.startsWith("SELECT title,snapshot"))return {rows:row?.owner_id===args[1]?[{title:row.title,snapshot:row.snapshot}]:[]};
   if(q.startsWith('SELECT snapshot'))return {rows:row&&active(row,now)?[{snapshot:row.snapshot}]:[]};
-  if(q.includes('FOR UPDATE'))return {rows:row?[{...safeMeta(row),password_hash:row.password_hash,password_salt:row.password_salt,failed_attempts:row.failed_attempts,attempt_started_at:row.attempt_started_at,locked_until:row.locked_until,db_now:new Date(now)}]:[]};
+  if(q.includes('FOR UPDATE'))return {rows:row?[{...safeMeta(row),owner_id:row.owner_id,snapshot:row.snapshot,password_hash:row.password_hash,password_salt:row.password_salt,failed_attempts:row.failed_attempts,attempt_started_at:row.attempt_started_at,locked_until:row.locked_until,db_now:new Date(now)}]:[]};
   if(q.includes('clock_timestamp() AS db_now'))return {rows:row?[{...safeMeta(row),db_now:new Date(now)}]:[]};
   if(q.includes('failed_attempts=$2')){Object.assign(row,{failed_attempts:args[1],attempt_started_at:args[2],locked_until:args[3]});return {rows:[]}}
   if(q.includes('failed_attempts=0')){Object.assign(row,{failed_attempts:0,attempt_started_at:null,locked_until:null});return {rows:[]}}
@@ -22,7 +24,7 @@ const db={query:async(q,args=[])=>{
 const app={use(p,f){routes.set('guard '+p,f)},get(p,...f){routes.set('GET '+p,f.at(-1))},post(p,...f){routes.set('POST '+p,f.at(-1))},delete(p,...f){routes.set('DELETE '+p,f.at(-1))}};
 const guard=()=>{};
 const original=Module._load;Module._load=function(name,...args){if(name==='express')return {json:()=>()=>{}};return original.call(this,name,...args)};try{setupShares(app,db,guard)}finally{Module._load=original}
-async function invoke(method,route,{id,body,userId=owner}={}){const out={code:200,headers:{},body:null},res={set(k,v){out.headers[k]=v;return this},status(c){out.code=c;return this},json(b){out.body=b;return this}};await routes.get(method+' '+route)({params:{id},body,userId},res,e=>{throw e});return out}
+async function invoke(method,route,{id,body,userId=owner}={}){const out={code:200,headers:{},body:null},res={set(k,v){out.headers[k]=v;return this},status(c){out.code=c;return this},json(b){out.body=b;return this}};await routes.get(method+' '+route)({params:{id},body,userId,tokenHash:"session-"+userId},res,e=>{throw e});return out}
 (async()=>{
   assert.deepEqual(Object.keys(DURATIONS),['5m','10m','15m','30m','1h','5h','1d','3d','7d','15d','never']);assert.equal(DURATIONS['15d'],1296000);assert.equal(DURATIONS.never,null);
   assert(validSnapshot(snapshot));assert(!validSnapshot({version:1,pages:[],size:[1280,720]}));assert(!validPassword('short'));
@@ -40,7 +42,28 @@ async function invoke(method,route,{id,body,userId=owner}={}){const out={code:20
   const missing=await invoke('POST','/api/share/:id/open',{id:id2,body:{}});assert.equal(missing.code,401);
   const success=await invoke('POST','/api/share/:id/open',{id:id2,body:{password:secret}});assert.equal(success.code,200);assert.deepEqual(success.body.snapshot,snapshot);assert(!('password_hash' in success.body));assert.equal(records.get(id2).failed_attempts,0);
   const revoke=await invoke('DELETE','/api/shares/:id',{id:id2});assert.equal(revoke.code,200);assert.equal(records.get(id2).snapshot,null);assert.equal((await invoke('POST','/api/share/:id/open',{id:id2,body:{password:secret}})).code,410);
-  const publicLink=await invoke('POST','/api/shares',{body:{title:'Public',duration:'15d',requiresPassword:false,snapshot}});assert.equal(records.get(publicLink.body.id).password_hash,null);assert.equal((await invoke('POST','/api/share/:id/open',{id:publicLink.body.id,body:{}})).code,200);
+  const rejected=await invoke("POST","/api/shares",{body:{mode:"view",title:"Public",duration:"15d",requiresPassword:false,snapshot}});assert.equal(rejected.code,400);
+  // Existing pre-change public links remain usable; seed a legacy row.
+  const legacyId="a".repeat(48);records.set(legacyId,{...r,id:legacyId,snapshot,requires_password:false,password_salt:null,password_hash:null,expires_at:null,revoked_at:null});assert.equal((await invoke("POST","/api/share/:id/open",{id:legacyId,body:{}})).code,200);
+  const collab={doc:{size:[1280,720],cur:0,pages:[{items:[{t:"text",id:"x",text:"one"},{t:"rect",id:"y",x:20}]}]},files:[{name:"used.csv",rows:[{value:1}]}]};
+  const edit=await invoke("POST","/api/shares",{body:{mode:"edit",title:"Team",duration:"never",requiresPassword:false,collab}});
+  assert.equal(edit.code,201);const eid=edit.body.id;assert.equal(edit.body.mode,"edit");
+  assert.equal((await invoke("POST","/api/share/:id/open",{id:eid,body:{}})).code,410);
+  assert.equal(routes.get("guard /api/collab"),guard);
+  const ca="a".repeat(32),cb="b".repeat(32);
+  const a=await invoke("POST","/api/collab/:id/open",{id:eid,body:{clientId:ca},userId:"alice"}),b=await invoke("POST","/api/collab/:id/open",{id:eid,body:{clientId:cb},userId:"bob"});
+  assert.equal(a.code,200);assert.equal(b.code,200);assert.equal(a.body.files[0].name,"used.csv");assert.equal(b.body.online,2);
+  assert.equal((await invoke("POST","/api/collab/:id/sync",{id:eid,userId:"bob",body:{clientId:cb,token:a.body.token,revision:1}})).code,401);
+  const bodyA={clientId:ca,token:a.body.token,revision:1,selected:["x"]},bodyB={clientId:cb,token:b.body.token,revision:1,selected:[]};
+  assert.equal((await invoke("POST","/api/collab/:id/sync",{id:eid,body:bodyA,userId:"alice"})).code,200);
+  const editDoc=structuredClone(collab.doc);editDoc.pages[0].items[0].text="two";
+  const lockResult=await invoke("POST","/api/collab/:id/sync",{id:eid,body:{...bodyB,doc:editDoc},userId:"bob"});assert.equal(lockResult.code,409);assert.equal(lockResult.body.reason,"locked");
+  const saved=await invoke("POST","/api/collab/:id/sync",{id:eid,body:{...bodyA,doc:editDoc},userId:"alice"});assert.equal(saved.code,200);assert.equal(saved.body.revision,2);
+  const stale=await invoke("POST","/api/collab/:id/sync",{id:eid,body:{...bodyB,doc:editDoc},userId:"bob"});assert.equal(stale.code,409);assert.equal(stale.body.reason,"version");
+  assert.equal((await invoke("GET","/api/shares/:id/archive",{id:eid,userId:"bob"})).code,410);
+  await invoke("DELETE","/api/shares/:id",{id:eid});
+  assert.equal((await invoke("POST","/api/collab/:id/sync",{id:eid,body:{...bodyA,revision:2},userId:"alice"})).code,410);
+  const archive=await invoke("GET","/api/shares/:id/archive",{id:eid});assert.equal(archive.code,200);assert.equal(archive.body.doc.pages[0].items[0].text,"two");
   const interactive={...snapshot,pages:[{items:[{id:"s",t:"slicer",slicer:{kind:"text",mode:"list",values:null},options:{values:["A","B"]}},{id:"c",t:"chart",chart:{type:"bar",metric:"ยอดขาย"}}]}],slicerPrivate:[[{id:"c",kind:"chart",slicerIds:["s"],spec:{type:"bar",agg:"sum",metric:"ยอดขาย"},rows:[[["A"],"A",null,10,null,null],[["B"],"B",null,20,null,null]]}]]};
   assert(validSnapshot(interactive));
   const protectedSlicer=await invoke("POST","/api/shares",{body:{title:"Slicer",duration:"never",requiresPassword:true,password:secret,snapshot:interactive}}),sid=protectedSlicer.body.id;

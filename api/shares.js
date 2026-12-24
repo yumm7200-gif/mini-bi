@@ -21,8 +21,37 @@ function validSnapshot(v){
   return validPrivate(v);
 }
 function active(row,now=Date.now()){return !!row&&!row.revoked_at&&(!row.expires_at||new Date(row.expires_at).getTime()>now)}
-function metadata(row){return {id:row.id,title:row.title,requiresPassword:row.requires_password,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at}}
+const collabKind="mini-bi-collab-v1";
+function metadata(row){return {mode:row.mode==="edit"?"edit":"view",id:row.id,title:row.title,requiresPassword:row.requires_password,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at}}
 function failedAttempt(row,now){const old=row.attempt_started_at?new Date(row.attempt_started_at).getTime():0,start=old&&now-old<WINDOW_MS?old:now,count=start===old?Number(row.failed_attempts||0)+1:1;return {start:new Date(start),count,lockedUntil:count>=MAX_FAILURES?new Date(now+WINDOW_MS):null}}
+// Shared editor payloads are separate from public projection snapshots.
+function safeTree(v,depth=0){
+  if(depth>45)return false;
+  if(v===null||typeof v==="boolean"||typeof v==="string")return true;
+  if(typeof v==="number")return Number.isFinite(v);
+  if(!v||typeof v!=="object")return false;
+  return Object.entries(v).every(([k,x])=>!["__proto__","constructor","prototype"].includes(k)&&safeTree(x,depth+1));
+}
+function validCollabDoc(doc){
+  if(!doc||!safeTree(doc)||!Array.isArray(doc.size)||doc.size.length!==2||!doc.size.every(n=>Number.isFinite(n)&&n>=1&&n<=10000)||!Array.isArray(doc.pages)||doc.pages.length<1||doc.pages.length>100)return false;
+  let count=0;const ids=new Set();
+  for(const page of doc.pages){
+    if(!Array.isArray(page?.items))return false;
+    for(const it of page.items){
+      if(!it||!allowedTypes.has(it.t)||typeof it.id!=="string"||!/^[a-zA-Z0-9_-]{1,100}$/.test(it.id)||ids.has(it.id)||++count>3000)return false;
+      ids.add(it.id);
+      if(it.t==="image"&&(!it.src||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(it.src)))return false;
+      if(it.t==="chart"&&(!it.spec||typeof it.spec!=="object"))return false;
+    }
+  }
+  return true;
+}
+function validCollab(v){return !!v&&validCollabDoc(v.doc)&&Array.isArray(v.files)&&v.files.length<=20&&v.files.every(f=>f&&typeof f.name==="string"&&f.name.length<=200&&Array.isArray(f.rows)&&safeTree(f))&&new Set(v.files.map(f=>f.name)).size===v.files.length}
+function stable(v){return JSON.stringify(v,(_,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x)}
+function changedObjects(a,b){
+  const map=d=>new Map(d.pages.flatMap((p,index)=>p.items.map((it,i)=>[it.id,stable([index,i,it])])));
+  const x=map(a),y=map(b);return [...new Set([...x.keys(),...y.keys()])].filter(k=>x.get(k)!==y.get(k));
+}
 function setupShares(app,db,guard){
   let ready;
   // The production runtime role has DML privileges only. The additive schema
@@ -31,7 +60,7 @@ function setupShares(app,db,guard){
   const route=f=>async(req,res,next)=>{res.set("Cache-Control","no-store, private");try{await ensure();await f(req,res)}catch(e){next(e)}};
   const unavailable=res=>res.status(410).json({message:"ลิงก์หมดอายุ ถูกปิด หรือไม่พบลิงก์"});
   const limited=(res,until,now)=>res.set("Retry-After",String(Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000)))).status(429).json({message:"กรอกรหัสผิดหลายครั้ง กรุณารอ 10 นาที",retryAfter:Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000))});
-  const columns="id,title,requires_password,created_at,expires_at,revoked_at";
+  const columns="id,title,requires_password,created_at,expires_at,revoked_at,CASE WHEN snapshot->>'kind'='mini-bi-collab-v1' THEN 'edit' ELSE 'view' END AS mode";
   const express=require("express");
   app.use("/api/shares",guard);
   app.get("/api/shares",route(async(req,res)=>{
@@ -40,7 +69,8 @@ function setupShares(app,db,guard){
   }));
   app.post("/api/shares",express.json({limit:"8mb"}),route(async(req,res)=>{
     const b=req.body||{},title=typeof b.title==="string"?b.title.trim().slice(0,160):"";
-    if(!title||!Object.hasOwn(DURATIONS,b.duration)||typeof b.requiresPassword!=="boolean"||!validSnapshot(b.snapshot)||b.requiresPassword&&!validPassword(b.password))return res.status(400).json({message:"ชื่อ อายุลิงก์ รหัสผ่าน หรือข้อมูลพรีเซนต์ไม่ถูกต้อง"});
+    const mode=b.mode||"view";
+    if(!title||!["view","edit"].includes(mode)||!Object.hasOwn(DURATIONS,b.duration)||typeof b.requiresPassword!=="boolean"||(mode==="view"?(!b.requiresPassword||!validSnapshot(b.snapshot)):!validCollab(b.collab))||b.requiresPassword&&!validPassword(b.password))return res.status(400).json({message:"ชื่อ อายุลิงก์ รหัสผ่าน หรือข้อมูลพรีเซนต์ไม่ถูกต้อง"});
     const credentials=b.requiresPassword?await hashPassword(b.password):{salt:null,hash:null};
     const id=crypto.randomBytes(24).toString("hex"),seconds=DURATIONS[b.duration];
     const client=await db.connect();
@@ -49,13 +79,13 @@ function setupShares(app,db,guard){
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["mini-bi-shares:"+String(req.userId)]);
       const count=await client.query("SELECT count(*)::int AS n FROM app.presentation_shares WHERE owner_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",[String(req.userId)]);
       if(count.rows[0].n>=50){await client.query("ROLLBACK");return res.status(400).json({message:"มีลิงก์ที่เปิดใช้งานอยู่ 50 ลิงก์ กรุณาปิดลิงก์เก่าก่อน"})}
-      const {rows:[row]}=await client.query(`INSERT INTO app.presentation_shares(id,owner_id,title,snapshot,requires_password,password_salt,password_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::integer IS NULL THEN NULL ELSE now()+make_interval(secs=>$8::integer) END) RETURNING ${columns}`,[id,String(req.userId),title,JSON.stringify(b.snapshot),b.requiresPassword,credentials.salt,credentials.hash,seconds]);
+      const {rows:[row]}=await client.query(`INSERT INTO app.presentation_shares(id,owner_id,title,snapshot,requires_password,password_salt,password_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::integer IS NULL THEN NULL ELSE now()+make_interval(secs=>$8::integer) END) RETURNING ${columns}`,[id,String(req.userId),title,JSON.stringify(mode==="edit"?{kind:collabKind,doc:b.collab.doc,files:b.collab.files,revision:1,presence:{}}:b.snapshot),b.requiresPassword,credentials.salt,credentials.hash,seconds]);
       await client.query("COMMIT");res.status(201).json(metadata(row));
     }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
   }));
   app.delete("/api/shares/:id",route(async(req,res)=>{
     if(!ID.test(req.params.id))return unavailable(res);
-    const {rows:[row]}=await db.query(`UPDATE app.presentation_shares SET revoked_at=COALESCE(revoked_at,now()),snapshot=NULL,password_salt=NULL,password_hash=NULL WHERE owner_id=$1 AND id=$2 RETURNING ${columns}`,[String(req.userId),req.params.id]);
+    const {rows:[row]}=await db.query(`UPDATE app.presentation_shares SET revoked_at=COALESCE(revoked_at,now()),snapshot=CASE WHEN snapshot->>'kind'='mini-bi-collab-v1' THEN snapshot-'presence' ELSE NULL END,password_salt=NULL,password_hash=NULL WHERE owner_id=$1 AND id=$2 RETURNING ${columns}`,[String(req.userId),req.params.id]);
     row?res.json(metadata(row)):unavailable(res);
   }));
   // Public metadata never includes a snapshot, salt, hash, owner, or attempt details.
@@ -63,7 +93,7 @@ function setupShares(app,db,guard){
     if(!ID.test(req.params.id))return unavailable(res);
     const {rows:[row]}=await db.query(`SELECT ${columns},clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1`,[req.params.id]);
     if(!active(row,row?new Date(row.db_now).getTime():Date.now()))return unavailable(res);
-    const publicInfo=metadata(row);if(row.requires_password)delete publicInfo.title;res.json(publicInfo);
+    const publicInfo=metadata(row);if(row.requires_password||row.mode==="edit")delete publicInfo.title;res.json(publicInfo);
   }));
   app.post("/api/share/:id/open",express.json({limit:"2kb"}),route(async(req,res)=>{
     if(!ID.test(req.params.id))return unavailable(res);
@@ -73,7 +103,7 @@ function setupShares(app,db,guard){
       // Row lock makes the failure cap atomic across concurrent API instances.
       const {rows:[row]}=await client.query(`SELECT ${columns},password_salt,password_hash,failed_attempts,attempt_started_at,locked_until,clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1 FOR UPDATE`,[req.params.id]);
       const now=row?new Date(row.db_now).getTime():Date.now();
-      if(!active(row,now)){await client.query("ROLLBACK");return unavailable(res)}
+      if(!active(row,now)||row.mode==="edit"){await client.query("ROLLBACK");return unavailable(res)}
       if(row.requires_password){
         if(row.locked_until&&new Date(row.locked_until).getTime()>now){await client.query("ROLLBACK");return limited(res,row.locked_until,now)}
         if(!await passwordMatches(req.body?.password,row.password_salt,row.password_hash)){
@@ -85,9 +115,68 @@ function setupShares(app,db,guard){
       }
       // Snapshot selected only after verified password and fresh expiry check.
       const {rows:[data]}=await client.query("SELECT snapshot FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[row.id]);
-      await client.query("COMMIT");if(!data?.snapshot)return unavailable(res);
+      await client.query("COMMIT");if(!data?.snapshot||data.snapshot.kind===collabKind)return unavailable(res);
       res.json({...metadata(row),snapshot:publicSnapshot(data.snapshot),...(data.snapshot.slicerPrivate?{filterToken:shareToken(row.id,row.expires_at)}:{})});
     }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }));
+  // Collaboration uses the same private share record; all editing endpoints
+  // are authenticated and recheck expiry/revocation while holding the row lock.
+  app.use("/api/collab",guard);
+  app.get("/api/collab/:id",route(async(req,res)=>{
+    if(!ID.test(req.params.id))return unavailable(res);
+    const {rows:[row]}=await db.query(`SELECT ${columns},clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1`,[req.params.id]);
+    if(!active(row,row?new Date(row.db_now).getTime():Date.now())||row.mode!=="edit")return unavailable(res);
+    res.json({mode:"edit",requiresPassword:row.requires_password,expiresAt:row.expires_at});
+  }));
+  const collaboration=async(req,res,open)=>{
+    const id=req.params.id,b=req.body||{},clientId=b.clientId;
+    if(!ID.test(id)||typeof clientId!=="string"||!/^[a-f0-9]{32}$/.test(clientId))return unavailable(res);
+    const scope=crypto.createHash("sha256").update("edit:"+id+":"+req.tokenHash+":"+clientId).digest("hex");
+    if(!open&&!checkToken(scope,b.token))return res.status(401).json({message:"เซสชันแก้ไขหมดอายุ กรุณาเปิดลิงก์ใหม่"});
+    const client=await db.connect();
+    try{
+      await client.query("BEGIN");
+      const {rows:[row]}=await client.query(`SELECT ${columns},owner_id,snapshot,password_salt,password_hash,failed_attempts,attempt_started_at,locked_until,clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1 FOR UPDATE`,[id]);
+      const now=row?new Date(row.db_now).getTime():Date.now();
+      if(!active(row,now)||row.snapshot?.kind!==collabKind){await client.query("ROLLBACK");return unavailable(res)}
+      if(open&&row.requires_password){
+        if(row.locked_until&&new Date(row.locked_until).getTime()>now){await client.query("ROLLBACK");return limited(res,row.locked_until,now)}
+        if(!await passwordMatches(b.password,row.password_salt,row.password_hash)){
+          const f=failedAttempt(row,now);await client.query("UPDATE app.presentation_shares SET failed_attempts=$2,attempt_started_at=$3,locked_until=$4 WHERE id=$1",[id,f.count,f.start,f.lockedUntil]);await client.query("COMMIT");
+          return f.lockedUntil?limited(res,f.lockedUntil,now):res.status(401).json({message:"รหัสผ่านไม่ถูกต้อง",attemptsRemaining:MAX_FAILURES-f.count});
+        }
+        await client.query("UPDATE app.presentation_shares SET failed_attempts=0,attempt_started_at=NULL,locked_until=NULL WHERE id=$1",[id]);
+      }
+      const work=row.snapshot,presence=Object.fromEntries(Object.entries(work.presence||{}).filter(([,p])=>p.until>now));
+      const member=scope;
+      if(!presence[member]&&Object.keys(presence).length>=100){await client.query("ROLLBACK");return res.status(429).json({message:"ห้องทำงานเต็ม"})}
+      const selected=Array.isArray(b.selected)?b.selected.filter(x=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(x)).slice(0,100):[];
+      const locked=new Set(Object.entries(presence).filter(([k])=>k!==member).flatMap(([,p])=>p.selected||[]));
+      let conflict=null;
+      if(!open&&b.doc!==undefined){
+        if(!validCollabDoc(b.doc)){await client.query("ROLLBACK");return res.status(400).json({message:"ข้อมูล Canvas ไม่ถูกต้อง"})}
+        if(b.revision!==work.revision)conflict="version";
+        else if(changedObjects(work.doc,b.doc).some(id=>locked.has(id)))conflict="locked";
+        else {work.doc=b.doc;work.revision++}
+      }
+      presence[member]={selected:selected.filter(x=>!locked.has(x)),until:now+18000};work.presence=presence;
+      if(Buffer.byteLength(JSON.stringify(work),"utf8")>8*1024*1024){await client.query("ROLLBACK");return res.status(413).json({message:"งานร่วมกันใหญ่เกิน 8 MB"})}
+      const saved=await client.query("UPDATE app.presentation_shares SET snapshot=$2 WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) RETURNING id",[id,JSON.stringify(work)]);
+      await client.query("COMMIT");if(!saved.rows.length)return unavailable(res);
+      const result={revision:work.revision,online:Object.keys(presence).length,locked:[...locked],expiresAt:row.expires_at};
+      if(open){result.doc=work.doc;result.files=work.files;result.title=row.title;result.token=shareToken(scope,row.expires_at)}
+      else if(conflict||b.revision!==work.revision&&!b.doc)result.doc=work.doc;
+      if(conflict)return res.status(409).json({...result,reason:conflict,message:conflict==="locked"?"วัตถุกำลังถูกแก้ไขโดยสมาชิกอื่น":"มีงานฉบับใหม่"});
+      res.json(result);
+    }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  };
+  app.post("/api/collab/:id/open",express.json({limit:"2kb"}),route((req,res)=>collaboration(req,res,true)));
+  app.post("/api/collab/:id/sync",express.json({limit:"8mb"}),route((req,res)=>collaboration(req,res,false)));
+  app.get("/api/shares/:id/archive",route(async(req,res)=>{
+    if(!ID.test(req.params.id))return unavailable(res);
+    const {rows:[row]}=await db.query("SELECT title,snapshot FROM app.presentation_shares WHERE id=$1 AND owner_id=$2",[req.params.id,String(req.userId)]);
+    if(row?.snapshot?.kind!==collabKind)return unavailable(res);
+    res.json({title:row.title,doc:row.snapshot.doc,files:row.snapshot.files});
   }));
   // The token is scoped to this opened share, never grants editor/project access,
   // and every query checks revocation and expiry again.
@@ -95,8 +184,8 @@ function setupShares(app,db,guard){
     const id=req.params.id,b=req.body||{};if(!ID.test(id))return unavailable(res);
     if(!checkToken(id,b.token))return res.status(401).json({message:"เซสชันหมดอายุ กรุณาเปิดลิงก์ใหม่"});
     const {rows:[row]}=await db.query("SELECT snapshot FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[id]);
-    if(!row?.snapshot)return unavailable(res);
+    if(!row?.snapshot||row.snapshot.kind===collabKind)return unavailable(res);
     try{res.json({updates:filterPage(row.snapshot,b.page,b.selections)})}catch{return res.status(400).json({message:"ตัวกรอง Slicer ไม่ถูกต้องหรือไม่สามารถคำนวณได้"})}
   }));
 }
-module.exports={setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
+module.exports={validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};

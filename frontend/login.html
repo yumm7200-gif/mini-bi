@@ -302,7 +302,8 @@
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw Error(j.message || 'เข้าสู่ระบบไม่สำเร็จ (HTTP ' + r.status + ')');
         localStorage.setItem('mbToken', j.token); localStorage.setItem('mbUser', j.username); localStorage.setItem('miniBiApi', API);
-        location.replace('/');
+        const target = new URLSearchParams(location.search).get('collab');
+        location.replace(/^[a-f0-9]{48}$/.test(target || '') ? '/collab?id=' + encodeURIComponent(target) : '/');
       } catch (err) { msg.textContent = err.message; btn.disabled = false; }
     }
   </script>
