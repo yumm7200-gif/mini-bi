@@ -358,7 +358,16 @@ const setRoute=(slug,label,push=true)=>{
   }catch{}
 };
 window.setRoute=setRoute;
-const openView=(id,push=true)=>{if(window.biProjectWorkspace&&(id==="canvas"||id==="canvasview")){window.openWorkspaceCanvas?.();return}const v=VIEWS.find(x=>x[0]===id||x[4]===id)||VIEWS[0],idx=VIEWS.indexOf(v);VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",i===idx));v[3]();if(!$("app").hidden)setRoute(v[4],v[5],push)};
+const openView=(id,push=true)=>{
+  const v=VIEWS.find(x=>x[0]===id||x[4]===id)||VIEWS[0],idx=VIEWS.indexOf(v);
+  // Never replace the isolated owner Canvas with a personal/legacy report.
+  if(window.canvasProjectOwner&&location.pathname==="/canvas/project"){if(v[4]!=="canvas")window.openProjectWorkspaceView?.(v[4]);return}
+  if(window.biProjectWorkspace&&v[4]==="canvas"){window.openWorkspaceCanvas?.();return}
+  VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",i===idx));
+  // Empty projects still have navigation, but no chart/table should save an empty file.
+  if(!window.biProjectWorkspace||current)v[3]();
+  if(!$("app").hidden)setRoute(v[4],v[5],push);
+};
 window.openView=openView;
 $("tabs").append(...VIEWS.map(([id,t,html,,,short],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>openView(id,true)});b.dataset.mobileLabel=short;b.setAttribute("aria-pressed",!i);return b}));
 const onRoute=()=>{if($("app").hidden)return;const slug=getRoute();if(VIEWS.some(v=>v[4]===slug))openView(slug,false)};

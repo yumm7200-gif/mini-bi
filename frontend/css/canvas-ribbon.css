@@ -73,7 +73,7 @@
   #cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>button,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>details,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>details>summary,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-color,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-select,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-select>select{height:36px;min-height:36px;max-height:36px;box-sizing:border-box;margin:0;align-items:center}
 }
 
-html.bi-collab #tabs,html.bi-collab #rgroups{display:none!important} 
+html.bi-collab:not(.bi-project-owner) #tabs,html.bi-collab #rgroups{display:none!important} 
 html.bi-collab #app{margin-left:0!important}
 html.bi-collab #canvasview{margin-left:0!important;left:0!important}
 #cv-collab-status,#cv-collab-online{display:inline-flex;align-items:center;padding:5px 10px;color:var(--ink);font-size:12px}

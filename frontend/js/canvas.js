@@ -1145,8 +1145,14 @@ function buildCollabPayload(){
 window.openProjectPresentationShare=initialMode=>{if(window.canvasProjectOwner)window.openPresentationShare({title:window.canvasProjectTitle,build:buildPresentationSnapshot,buildCollab:buildCollabPayload,projectId:window.canvasProjectId,beforeShare:window.flushProjectCollab,initialMode})};
 window.openCollabCanvas=(doc,files)=>{
   collab=true;current="";raw=[];specs=[];cvFiles=files;name="collab";cv=normalizeCanvasDoc(doc);S=null;M.clear();resetHistory();
-  $("welcome").hidden=true;$("app").hidden=false;$("report").hidden=true;$("canvasview").hidden=false;$("tabs").hidden=true;$("rgroups").hidden=true;
-  document.documentElement.classList.add("bi-collab");if(!stage())ui();render();window.mountProjectFiles?.(files);
+  $("welcome").hidden=true;$("app").hidden=false;$("report").hidden=true;$("canvasview").hidden=false;$("rgroups").hidden=true;
+  // An authenticated owner is in the project workspace, not a guest-only editor.
+  const owner=!!window.canvasProjectOwner;
+  document.documentElement.classList.add("bi-collab");
+  if(owner)document.documentElement.classList.add("bi-project-owner");
+  $("tabs").hidden=!owner;
+  if(owner)for(const tab of $("tabs").children)tab.setAttribute("aria-pressed",String(tab.dataset.mobileLabel==="Canvas"));
+  if(!stage())ui();render();window.mountProjectFiles?.(files);
   if(window.canvasProjectOwner)try{const handoff=JSON.parse(sessionStorage.getItem("bi-project-table-handoff")||"null");if(handoff?.id===window.canvasProjectId&&handoff.user===(localStorage.getItem("mbUser")||"")){sessionStorage.removeItem("bi-project-table-handoff");setTimeout(()=>add({t:"chart",w:1140,h:580,spec:handoff.spec}),0)}}catch{}
 };
 window.collabFiles=()=>collab?cvFiles:[];
