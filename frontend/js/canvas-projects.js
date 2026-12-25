@@ -24,20 +24,22 @@ async function create(payload,suggested,ask=true){
 }
 window.createCanvasProject=async(payload,title)=>{await window.flushCanvas?.();return create(payload,title)};
 window.openProjectLibrary=async()=>{try{await window.flushCanvas?.();location.assign(path)}catch(e){alert(e.message)}};
+window.importCanvasProjectFile=async file=>{
+  if(!file)return;
+  if(file.size>8*1024*1024)throw Error("ไฟล์ใหญ่เกิน 8 MB");
+  const d=JSON.parse(await file.text());
+  if(!d||!Array.isArray(d.doc?.pages)||!Array.isArray(d.files)||d.kind&&d.kind!==kind)throw Error("กรุณาเลือกไฟล์งาน Mini BI (.minibi หรือ .json)");
+  if(window.canvasProjectOwner)await window.flushProjectCollab?.();else await window.flushCanvas?.();
+  await create(d,d.title||file.name.replace(/\.(?:minibi|json)$/i,""));
+};
 window.openCanvasProjectFile=()=>{
   const input=node("input",{type:"file",accept:".minibi,.json,application/json",hidden:true});document.body.append(input);
   input.addEventListener("cancel",()=>input.remove(),{once:true});
-  input.onchange=async()=>{const file=input.files[0];input.remove();if(!file)return;try{
-    if(file.size>8*1024*1024)throw Error("ไฟล์ใหญ่เกิน 8 MB");
-    const d=JSON.parse(await file.text());
-    if(!d||!Array.isArray(d.doc?.pages)||!Array.isArray(d.files)||d.kind&&d.kind!==kind)throw Error("กรุณาเลือกไฟล์งาน Mini BI (.minibi หรือ .json)");
-    if(window.canvasProjectOwner)await window.flushProjectCollab?.();else await window.flushCanvas?.();
-    await create(d,d.title||file.name.replace(/\.(?:minibi|json)$/i,""));
-  }catch(e){alert("เปิดไฟล์ไม่ได้: "+e.message)}};
+  input.onchange=async()=>{const file=input.files[0];input.remove();if(!file)return;try{await window.importCanvasProjectFile(file)}catch(e){alert("เปิดไฟล์ไม่ได้: "+e.message)}};
   input.click();
 };
 if(location.pathname!==path){
-  if(location.pathname!=="/collab"){const actions=document.querySelector("#welcome .wbtns");actions?.append(button("โปรเจกต์งานนำเสนอ","folder",window.openProjectLibrary),button("Open file","open",window.openCanvasProjectFile))}
+  if(location.pathname!=="/collab"){const actions=document.querySelector("#welcome .wbtns");actions?.append(button("โปรเจกต์งานนำเสนอ","folder",window.openProjectLibrary))}
   return;
 }
 if(new URLSearchParams(location.search).has("id"))return;
@@ -49,31 +51,35 @@ document.getElementById("rgroups").hidden=true;
 document.getElementById("tabs").hidden=true;
 addEventListener("storage",e=>{if(e.key==="mbToken"&&localStorage.getItem("mbToken")!==session){document.getElementById("welcome").replaceChildren();location.replace("/login.html?project=list")}});
 const host=document.getElementById("welcome");host.hidden=false;
-const css=node("style",{textContent:`
-html.bi-collab #welcome:has(.cp-library){place-items:start center}
-.cp-library{max-width:1200px;margin:24px auto;padding:0 20px;color:var(--ink);width:100%;box-sizing:border-box}
-.cp-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}
-.cp-head h1{margin:0;font-size:26px}.cp-actions{display:flex;flex-wrap:wrap;gap:8px}
-.cp-button{display:inline-flex;align-items:center;gap:7px;min-height:36px;white-space:nowrap}
-.cp-button svg{width:20px;height:20px;flex:none}.cp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(248px,100%),1fr));gap:16px}
-.cp-card{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);text-align:left;cursor:pointer;color:var(--ink);min-width:0;overflow:hidden}
-.cp-card:hover{border-color:var(--accent)}.cp-preview{height:110px;border:1px solid var(--line);border-radius:5px;background:var(--rail);display:grid;place-items:center;color:var(--mute)}
-.cp-preview svg{width:42px;height:42px}.cp-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}.cp-card small{color:var(--mute)}
-.cp-search{display:flex;align-items:center;gap:12px;margin:0 0 16px;flex-wrap:wrap}.cp-search input{min-width:0;width:min(100%,320px)}.cp-empty{color:var(--mute);padding:24px 0}
-`});document.head.append(css);
-const header=node("div",{className:"cp-head"},node("h1",{textContent:"โปรเจกต์งานนำเสนอ"}),node("div",{className:"cp-actions"},button("กลับ Canvas","back",()=>location.assign("/canvas")),button("Open file","open",window.openCanvasProjectFile),button("สร้างโปรเจกต์","plus",()=>create({doc:blank(),files:[]},"งานนำเสนอใหม่"))));
-const search=node("input",{type:"search",placeholder:"ค้นหาโปรเจกต์",ariaLabel:"ค้นหาโปรเจกต์"}),count=node("span",{role:"status"}),grid=node("div",{className:"cp-grid"}),status=node("p",{role:"status",className:"cp-empty",textContent:"กำลังโหลดโปรเจกต์…"});
-host.replaceChildren(node("section",{className:"cp-library"},header,node("div",{className:"cp-search"},search,count),status,grid));
-let projects=[];
+const newProject=()=>create({doc:blank(),files:[]},"งานนำเสนอใหม่");
+const primary=(label,fn)=>{const b=button(label,"plus",fn);b.classList.add("cp-primary");return b};
+const openProject=()=>window.openCanvasProjectFile();
+const svgIcon=(content,viewBox="0 0 24 24")=>{const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox",viewBox);svg.setAttribute("aria-hidden","true");svg.innerHTML=content;return svg};
+const searchIcon=svgIcon('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>');
+const sortIcon=svgIcon('<path d="M4 5h12M4 10h9M4 15h6M19 5v14m-4-4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>');
+const header=node("header",{className:"cp-head"},node("div",{className:"cp-heading"},node("h1",{textContent:"โปรเจกต์งานนำเสนอ"}),node("p",{textContent:"จัดการแดชบอร์ด เปิดแก้ไขงานเดิม และแชร์งานนำเสนอ"})),node("div",{className:"cp-actions"},button("กลับ Canvas","back",()=>location.assign("/canvas")),button("เปิดไฟล์","open",openProject),primary("สร้างโปรเจกต์",newProject)));
+const search=node("input",{type:"search",placeholder:"ค้นหาโปรเจกต์...",ariaLabel:"ค้นหาโปรเจกต์"}),count=node("span",{role:"status",className:"cp-count"}),sort=node("select",{ariaLabel:"เรียงตาม"});
+for(const [value,textContent] of [["recent","เรียงตาม: แก้ไขล่าสุด"],["oldest","เรียงตาม: แก้ไขเก่าสุด"],["name","เรียงตาม: ชื่อ (ก–ฮ / A–Z)"],["name-desc","เรียงตาม: ชื่อย้อนกลับ"]])sort.append(node("option",{value,textContent}));
+const grid=node("div",{className:"cp-grid"}),status=node("p",{role:"status",className:"cp-status",textContent:"กำลังโหลดโปรเจกต์…"});
+const illustration=svgIcon('<ellipse cx="61" cy="60" rx="49" ry="46" fill="var(--cp-soft)" opacity=".9"/><path d="M17 25a5 5 0 0 1 5-5h25l8 7h42a5 5 0 0 1 5 5v53a5 5 0 0 1-5 5H22a5 5 0 0 1-5-5Z" fill="var(--cp-folder)" stroke="var(--cp-art-line)" stroke-width="1.6"/><path d="M17 33h85v48a5 5 0 0 1-5 5H22a5 5 0 0 1-5-5Z" fill="var(--card)" stroke="var(--cp-art-line)" stroke-width="1.5"/><path d="M34 47a11 11 0 1 0 12 11H34Z" fill="var(--cp-blue-soft)" stroke="var(--cp-art-line)" stroke-width="1.3"/><path d="M38 44v10h10a11 11 0 0 0-10-10Z" fill="var(--cp-folder)" stroke="var(--cp-art-line)" stroke-width="1.3"/><path d="M59 68h31M64 64V53h6v11m5 0V45h6v19m5 0V39h6v25" fill="var(--cp-blue-soft)" stroke="var(--cp-art-line)" stroke-width="1.4" stroke-linejoin="round"/><path d="M27 73h22m-22 5h16m16-5h34m-34 5h25" stroke="var(--cp-art-line)" stroke-width="1.2" opacity=".65"/><circle cx="100" cy="85" r="13" fill="var(--cp-folder)" stroke="var(--cp-art-line)" stroke-width="1.5"/><path d="M94 85h12m-6-6v12" stroke="var(--cp-art-line)" stroke-width="1.6" stroke-linecap="round"/>',"0 0 120 110");
+const empty=node("section",{className:"cp-empty",hidden:true},node("div",{className:"cp-illustration"},illustration),node("h2",{textContent:"ยังไม่มีโปรเจกต์งานนำเสนอ"}),node("p",{textContent:"สร้างโปรเจกต์ใหม่ หรือเปิดไฟล์งาน Mini BI ที่ดาวน์โหลดไว้เพื่อกลับมาแก้ไขต่อ"}),node("div",{className:"cp-empty-actions"},primary("สร้างโปรเจกต์แรก",newProject),button("เปิดไฟล์งาน","open",openProject)));
+host.replaceChildren(node("section",{className:"cp-library",ariaLabel:"โปรเจกต์งานนำเสนอ"},header,node("div",{className:"cp-toolbar"},node("label",{className:"cp-search"},searchIcon,search),node("div",{className:"cp-sort-group"},count,node("label",{className:"cp-sort"},sortIcon,sort))),status,empty,grid));
+let projects=[],loaded=false,problem="";
+const timestamp=p=>{const n=Date.parse(p.updatedAt);return Number.isFinite(n)?n:0};
 function render(){
-  const visible=projects.filter(p=>String(p.title).toLowerCase().includes(search.value.toLowerCase()));count.textContent=visible.length+" โปรเจกต์";grid.replaceChildren();
+  if(!loaded){empty.hidden=true;grid.replaceChildren();count.textContent="— โปรเจกต์";status.hidden=false;status.textContent=problem||"กำลังโหลดโปรเจกต์…";return}
+  const q=search.value.trim().toLocaleLowerCase("th"),visible=projects.filter(p=>String(p.title||"งานนำเสนอ").toLocaleLowerCase("th").includes(q));
+  const compareName=(a,b)=>String(a.title||"").localeCompare(String(b.title||""),"th",{numeric:true,sensitivity:"base"});
+  visible.sort((a,b)=>sort.value==="oldest"?timestamp(a)-timestamp(b):sort.value==="name"?compareName(a,b):sort.value==="name-desc"?compareName(b,a):timestamp(b)-timestamp(a));
+  count.textContent=visible.length+" โปรเจกต์";grid.replaceChildren();
   for(const p of visible){
-    const preview=node("div",{className:"cp-preview"}),svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.innerHTML='<rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 16V10m4 6V7m4 9v-4m4 4v-7" fill="none" stroke="currentColor" stroke-width="1.5"/>';preview.append(svg);
+    const preview=node("div",{className:"cp-preview"},svgIcon('<rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 16V10m4 6V7m4 9v-4m4 4v-7" fill="none" stroke="currentColor" stroke-width="1.5"/>'));
     const title=node("strong",{textContent:p.title||"งานนำเสนอ",title:p.title}),detail=node("small",{textContent:(p.pages||0)+" หน้า · "+new Date(p.updatedAt).toLocaleString("th-TH")});
     grid.append(node("button",{type:"button",className:"cp-card",onclick:()=>location.assign(editor(p.id))},preview,title,detail));
   }
-  status.textContent=visible.length?"":projects.length?"ไม่พบโปรเจกต์ที่ค้นหา":"ยังไม่มีโปรเจกต์ เลือกสร้างโปรเจกต์ หรือเปิดงานจากไฟล์";
+  empty.hidden=projects.length>0||!!q;
+  status.hidden=visible.length>0||!empty.hidden;status.textContent=status.hidden?"":"ไม่พบโปรเจกต์ที่ค้นหา";
 }
-search.oninput=render;
-request().then(r=>{projects=r.projects||[];render()}).catch(e=>status.textContent=e.message);
+search.oninput=render;sort.onchange=render;
+render();request().then(r=>{projects=Array.isArray(r.projects)?r.projects:[];loaded=true;render()}).catch(e=>{problem=e.message;render()});
 })();

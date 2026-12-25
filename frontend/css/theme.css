@@ -22,8 +22,8 @@ body:has(#app:not([hidden])) #welcome{display:none}
 #welcome .wtitle{font-size:14px;color:var(--ink);font-weight:600;margin-bottom:4px;overflow-wrap:anywhere}
 #welcome .wbtns{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:6px;width:100%}
 #welcome .wbtns button{line-height:1.4;font-family:inherit;font-size:14px;font-weight:600;min-height:40px;min-width:120px;padding:9px 20px;border-radius:8px;justify-content:center}
-#welcome #wimport{background:var(--wbrand);border:1px solid var(--wbrand);color:#fff}
-#welcome #wimport:hover{background:var(--wbrand-hover);border-color:var(--wbrand-hover)}
+#welcome #wfile{display:inline-flex;align-items:center;gap:7px;background:var(--wbrand);border:1px solid var(--wbrand);color:#fff}
+#welcome #wfile:hover{background:var(--wbrand-hover);border-color:var(--wbrand-hover)}
 #welcome #wopen{background:var(--card);border:1px solid var(--line);color:var(--ink)}
 #welcome #wopen:hover{border-color:var(--wbrand);color:var(--wbrand)}
 #welcome #wnone,#welcome #wmsg{text-align:center;font-size:12px}
