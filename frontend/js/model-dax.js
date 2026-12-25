@@ -292,7 +292,7 @@ function showQuery(){
   const q=el("textarea",{rows:6,ariaLabel:"คิวรี DAX",value:`EVALUATE\nSUMMARIZECOLUMNS([${cols.filter(vis)[0]}], "จำนวนแถว", COUNTROWS(ข้อมูล))`}),out=el("div");
   const go=()=>{try{const rows=runQuery(q.value);out.replaceChildren(el("p",{textContent:rows.length+" แถว"}),grid(rows))}catch(e){out.replaceChildren(el("p",{textContent:"ผิดพลาด: "+e.message}))}};
   q.onkeydown=e=>{if(e.ctrlKey&&e.key==="Enter")go()};
-  $("query").replaceChildren(q,btn("เรียกใช้ (Ctrl+Enter)",go),out);
+  $("query").replaceChildren(q,el("p",{textContent:"ช่องนี้ใส่เฉพาะสูตร เช่น SUM([ยอดขาย]) — ถ้าจะตั้งชื่อ เช่น ยอดรวม = … ให้ใส่ในช่องเมชเชอร์ด้านล่าง"}),btn("เรียกใช้ (Ctrl+Enter)",go),out);
 }
 const quote=n=>/^[\p{L}\p{M}\p{N}_]+$/u.test(n)?n:`'${n.replace(/'/g,"''")}'`,unq=n=>n.trim().replace(/^'|'$/g,"").replace(/''/g,"'");
 const hidden=n=>vis(n)?"":"\t\tisHidden\n";
