@@ -22,6 +22,13 @@ function validSnapshot(v){
 }
 function active(row,now=Date.now()){return !!row&&!row.revoked_at&&(!row.expires_at||new Date(row.expires_at).getTime()>now)}
 const collabKind="mini-bi-collab-v1";
+const PROJECT_PREFIX="__mini_bi_canvas_project_v1__";
+const projectKey=id=>PROJECT_PREFIX+id;
+const projectKind="mini-bi-canvas-project-v1";
+const projectTitle=t=>typeof t==="string"?t.trim().slice(0,160):"";
+const validProjectId=id=>typeof id==="string"&&ID.test(id);
+const projectExport=(data)=>({kind:projectKind,version:1,title:data.title,doc:data.doc,files:data.files});
+
 function metadata(row){return {mode:row.mode==="edit"?"edit":"view",id:row.id,title:row.title,requiresPassword:row.requires_password,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at}}
 function failedAttempt(row,now){const old=row.attempt_started_at?new Date(row.attempt_started_at).getTime():0,start=old&&now-old<WINDOW_MS?old:now,count=start===old?Number(row.failed_attempts||0)+1:1;return {start:new Date(start),count,lockedUntil:count>=MAX_FAILURES?new Date(now+WINDOW_MS):null}}
 // Shared editor payloads are separate from public projection snapshots.
@@ -62,6 +69,44 @@ function setupShares(app,db,guard){
   const limited=(res,until,now)=>res.set("Retry-After",String(Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000)))).status(429).json({message:"กรอกรหัสผิดหลายครั้ง กรุณารอ 10 นาที",retryAfter:Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000))});
   const columns="id,title,requires_password,created_at,expires_at,revoked_at,CASE WHEN snapshot->>'kind'='mini-bi-collab-v1' THEN 'edit' ELSE 'view' END AS mode";
   const express=require("express");
+  app.use("/api/canvas-projects",guard);
+  app.get("/api/canvas-projects",route(async(req,res)=>{
+    const {rows}=await db.query("SELECT name,data->>'title' AS title,updated_at,jsonb_array_length(data->'doc'->'pages') AS pages FROM app.projects WHERE user_id=$1 AND left(name,length($2))=$2 AND data->>'kind'=$3 ORDER BY updated_at DESC",[req.userId,PROJECT_PREFIX,projectKind]);
+    res.json({projects:rows.map(p=>({id:p.name.slice(PROJECT_PREFIX.length),title:p.title,updatedAt:p.updated_at,pages:p.pages}))});
+  }));
+  app.post("/api/canvas-projects",express.json({limit:"8mb"}),route(async(req,res)=>{
+    const b=req.body||{},title=projectTitle(b.title);
+    if(!title||!validCollab(b))return res.status(400).json({message:"ชื่อหรือไฟล์โปรเจกต์ไม่ถูกต้อง"});
+    const id=crypto.randomBytes(24).toString("hex"),data={kind:projectKind,title,doc:b.doc,files:b.files,revision:1,presence:{}};
+    if(Buffer.byteLength(JSON.stringify(data),"utf8")>8*1024*1024)return res.status(413).json({message:"งานใหญ่เกิน 8 MB"});
+    const client=await db.connect();
+    try{
+      await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["mini-bi-canvas-projects:"+String(req.userId)]);
+      const {rows:[count]}=await client.query("SELECT count(*)::int AS n FROM app.projects WHERE user_id=$1 AND left(name,length($2))=$2",[req.userId,PROJECT_PREFIX]);
+      if(count.n>=50){await client.query("ROLLBACK");return res.status(400).json({message:"เก็บได้สูงสุด 50 งานนำเสนอ"})}
+      await client.query("INSERT INTO app.projects(user_id,name,data) VALUES($1,$2,$3)",[req.userId,projectKey(id),JSON.stringify(data)]);
+      await client.query("COMMIT");res.status(201).json({id,title});
+    }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }));
+  app.get("/api/canvas-projects/:id",route(async(req,res)=>{
+    if(!validProjectId(req.params.id))return unavailable(res);
+    const {rows:[p]}=await db.query("SELECT data->>'title' AS title FROM app.projects WHERE user_id=$1 AND name=$2 AND data->>'kind'=$3",[req.userId,projectKey(req.params.id),projectKind]);
+    if(!p)return unavailable(res);res.json({title:p.title,requiresPassword:false});
+  }));
+  app.post("/api/canvas-projects/:id/files",express.json({limit:"8mb"}),route(async(req,res)=>{
+    const id=req.params.id,files=req.body?.files;
+    if(!validProjectId(id)||!Array.isArray(files)||!files.length)return res.status(400).json({message:"ไฟล์ไม่ถูกต้อง"});
+    const client=await db.connect();
+    try{
+      await client.query("BEGIN");
+      const {rows:[p]}=await client.query("SELECT data FROM app.projects WHERE user_id=$1 AND name=$2 FOR UPDATE",[req.userId,projectKey(id)]);
+      const d=p?.data;if(d?.kind!==projectKind){await client.query("ROLLBACK");return unavailable(res)}
+      const next={...d,files:[...d.files,...files],revision:d.revision+1,fileRevision:(d.fileRevision||0)+1};
+      if(!validCollab(next)||Buffer.byteLength(JSON.stringify(next),"utf8")>8*1024*1024){await client.query("ROLLBACK");return res.status(400).json({message:"ไฟล์ซ้ำ ข้อมูลไม่ถูกต้อง หรือขนาดงานเกิน 8 MB"})}
+      await client.query("UPDATE app.projects SET data=$3,version=version+1,updated_at=now() WHERE user_id=$1 AND name=$2",[req.userId,projectKey(id),JSON.stringify(next)]);
+      await client.query("COMMIT");res.json({ok:true});
+    }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }));
   app.use("/api/shares",guard);
   app.get("/api/shares",route(async(req,res)=>{
     const {rows}=await db.query(`SELECT ${columns} FROM app.presentation_shares WHERE owner_id=$1 ORDER BY (revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())) DESC,created_at DESC LIMIT 100`,[String(req.userId)]);
@@ -70,7 +115,7 @@ function setupShares(app,db,guard){
   app.post("/api/shares",express.json({limit:"8mb"}),route(async(req,res)=>{
     const b=req.body||{},title=typeof b.title==="string"?b.title.trim().slice(0,160):"";
     const mode=b.mode||"view";
-    if(!title||!["view","edit"].includes(mode)||!Object.hasOwn(DURATIONS,b.duration)||typeof b.requiresPassword!=="boolean"||(mode==="view"?(!b.requiresPassword||!validSnapshot(b.snapshot)):!validCollab(b.collab))||b.requiresPassword&&!validPassword(b.password))return res.status(400).json({message:"ชื่อ อายุลิงก์ รหัสผ่าน หรือข้อมูลพรีเซนต์ไม่ถูกต้อง"});
+    if(!title||!["view","edit"].includes(mode)||!Object.hasOwn(DURATIONS,b.duration)||typeof b.requiresPassword!=="boolean"||(mode==="view"?(!b.requiresPassword||!validSnapshot(b.snapshot)):!(validProjectId(b.projectId)||validCollab(b.collab)))||b.requiresPassword&&!validPassword(b.password))return res.status(400).json({message:"ชื่อ อายุลิงก์ รหัสผ่าน หรือข้อมูลพรีเซนต์ไม่ถูกต้อง"});
     const credentials=b.requiresPassword?await hashPassword(b.password):{salt:null,hash:null};
     const id=crypto.randomBytes(24).toString("hex"),seconds=DURATIONS[b.duration];
     const client=await db.connect();
@@ -79,7 +124,12 @@ function setupShares(app,db,guard){
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["mini-bi-shares:"+String(req.userId)]);
       const count=await client.query("SELECT count(*)::int AS n FROM app.presentation_shares WHERE owner_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())",[String(req.userId)]);
       if(count.rows[0].n>=50){await client.query("ROLLBACK");return res.status(400).json({message:"มีลิงก์ที่เปิดใช้งานอยู่ 50 ลิงก์ กรุณาปิดลิงก์เก่าก่อน"})}
-      const {rows:[row]}=await client.query(`INSERT INTO app.presentation_shares(id,owner_id,title,snapshot,requires_password,password_salt,password_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::integer IS NULL THEN NULL ELSE now()+make_interval(secs=>$8::integer) END) RETURNING ${columns}`,[id,String(req.userId),title,JSON.stringify(mode==="edit"?{kind:collabKind,doc:b.collab.doc,files:b.collab.files,revision:1,presence:{}}:b.snapshot),b.requiresPassword,credentials.salt,credentials.hash,seconds]);
+      if(mode==="edit"&&b.projectId!==undefined){
+        if(!validProjectId(b.projectId)){await client.query("ROLLBACK");return unavailable(res)}
+        const {rows:[p]}=await client.query("SELECT data->>'kind' AS kind FROM app.projects WHERE user_id=$1 AND name=$2",[req.userId,projectKey(b.projectId)]);
+        if(p?.kind!==projectKind){await client.query("ROLLBACK");return unavailable(res)}
+      }
+      const {rows:[row]}=await client.query(`INSERT INTO app.presentation_shares(id,owner_id,title,snapshot,requires_password,password_salt,password_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::integer IS NULL THEN NULL ELSE now()+make_interval(secs=>$8::integer) END) RETURNING ${columns}`,[id,String(req.userId),title,JSON.stringify(mode==="edit"?(b.projectId?{kind:collabKind,projectId:b.projectId}:{kind:collabKind,doc:b.collab.doc,files:b.collab.files,revision:1,presence:{}}):b.snapshot),b.requiresPassword,credentials.salt,credentials.hash,seconds]);
       await client.query("COMMIT");res.status(201).json(metadata(row));
     }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
   }));
@@ -128,16 +178,18 @@ function setupShares(app,db,guard){
     if(!active(row,row?new Date(row.db_now).getTime():Date.now())||row.mode!=="edit")return unavailable(res);
     res.json({mode:"edit",requiresPassword:row.requires_password,expiresAt:row.expires_at});
   }));
-  const collaboration=async(req,res,open)=>{
+  const collaboration=async(req,res,open,owner=false)=>{
     const id=req.params.id,b=req.body||{},clientId=b.clientId;
     if(!ID.test(id)||typeof clientId!=="string"||!/^[a-f0-9]{32}$/.test(clientId))return unavailable(res);
-    const scope=crypto.createHash("sha256").update("edit:"+id+":"+req.tokenHash+":"+clientId).digest("hex");
+    const scope=crypto.createHash("sha256").update((owner?"owner:":"edit:")+id+":"+req.tokenHash+":"+clientId).digest("hex");
     if(!open&&!checkToken(scope,b.token))return res.status(401).json({message:"เซสชันแก้ไขหมดอายุ กรุณาเปิดลิงก์ใหม่"});
     const client=await db.connect();
     try{
       await client.query("BEGIN");
-      const {rows:[row]}=await client.query(`SELECT ${columns},owner_id,snapshot,password_salt,password_hash,failed_attempts,attempt_started_at,locked_until,clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1 FOR UPDATE`,[id]);
-      const now=row?new Date(row.db_now).getTime():Date.now();
+      let row;
+      if(owner)row={id,owner_id:req.userId,snapshot:{kind:collabKind,projectId:id},db_now:new Date(),expires_at:null};
+      else {const r=await client.query(`SELECT ${columns},owner_id,snapshot,password_salt,password_hash,failed_attempts,attempt_started_at,locked_until,clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1 FOR UPDATE`,[id]);row=r.rows[0]}
+      let now=row?new Date(row.db_now).getTime():Date.now();
       if(!active(row,now)||row.snapshot?.kind!==collabKind){await client.query("ROLLBACK");return unavailable(res)}
       if(open&&row.requires_password){
         if(row.locked_until&&new Date(row.locked_until).getTime()>now){await client.query("ROLLBACK");return limited(res,row.locked_until,now)}
@@ -147,35 +199,60 @@ function setupShares(app,db,guard){
         }
         await client.query("UPDATE app.presentation_shares SET failed_attempts=0,attempt_started_at=NULL,locked_until=NULL WHERE id=$1",[id]);
       }
-      const work=row.snapshot,presence=Object.fromEntries(Object.entries(work.presence||{}).filter(([,p])=>p.until>now));
+      // All links and the owner use the same locked project row. Old links retain their legacy isolated document.
+      const bound=row.snapshot.projectId;
+      let work=row.snapshot;
+      if(bound){
+        const {rows:[p]}=await client.query("SELECT data,clock_timestamp() AS db_now FROM app.projects WHERE user_id=$1 AND name=$2 FOR UPDATE",[row.owner_id,projectKey(bound)]);
+        if(p?.data?.kind!==projectKind){await client.query("ROLLBACK");return unavailable(res)}
+        work=p.data;now=new Date(p.db_now).getTime();
+      }
+      const presence=Object.fromEntries(Object.entries(work.presence||{}).filter(([,p])=>p.until>now));
       const member=scope;
       if(!presence[member]&&Object.keys(presence).length>=100){await client.query("ROLLBACK");return res.status(429).json({message:"ห้องทำงานเต็ม"})}
       const selected=Array.isArray(b.selected)?b.selected.filter(x=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(x)).slice(0,100):[];
       const locked=new Set(Object.entries(presence).filter(([k])=>k!==member).flatMap(([,p])=>p.selected||[]));
-      let conflict=null;
+      let conflict=null,edited=false;
       if(!open&&b.doc!==undefined){
         if(!validCollabDoc(b.doc)){await client.query("ROLLBACK");return res.status(400).json({message:"ข้อมูล Canvas ไม่ถูกต้อง"})}
         if(b.revision!==work.revision)conflict="version";
         else if(changedObjects(work.doc,b.doc).some(id=>locked.has(id)))conflict="locked";
-        else {work.doc=b.doc;work.revision++}
+        else {work.doc=b.doc;work.revision++;edited=true}
       }
       presence[member]={selected:selected.filter(x=>!locked.has(x)),until:now+18000};work.presence=presence;
       if(Buffer.byteLength(JSON.stringify(work),"utf8")>8*1024*1024){await client.query("ROLLBACK");return res.status(413).json({message:"งานร่วมกันใหญ่เกิน 8 MB"})}
-      const saved=await client.query("UPDATE app.presentation_shares SET snapshot=$2 WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) RETURNING id",[id,JSON.stringify(work)]);
-      await client.query("COMMIT");if(!saved.rows.length)return unavailable(res);
-      const result={revision:work.revision,online:Object.keys(presence).length,locked:[...locked],expiresAt:row.expires_at};
-      if(open){result.doc=work.doc;result.files=work.files;result.title=row.title;result.token=shareToken(scope,row.expires_at)}
+      if(bound){
+        // Expiry is checked again after waiting for the project lock. Revocation cannot race this transaction.
+        if(!owner){const check=await client.query("SELECT id FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[id]);if(!check.rows.length){await client.query("ROLLBACK");return unavailable(res)}}
+        const saved=await client.query("UPDATE app.projects SET data=$3,version=version+CASE WHEN $4 THEN 1 ELSE 0 END,updated_at=CASE WHEN $4 THEN now() ELSE updated_at END WHERE user_id=$1 AND name=$2 RETURNING name",[row.owner_id,projectKey(bound),JSON.stringify(work),edited]);
+        if(!saved.rows.length){await client.query("ROLLBACK");return unavailable(res)}
+      }else{
+        const saved=await client.query("UPDATE app.presentation_shares SET snapshot=$2 WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) RETURNING id",[id,JSON.stringify(work)]);
+        if(!saved.rows.length){await client.query("ROLLBACK");return unavailable(res)}
+      }
+      await client.query("COMMIT");
+      const result={revision:work.revision,fileRevision:work.fileRevision||0,online:Object.keys(presence).length,locked:[...locked],expiresAt:row.expires_at};
+      if(open){result.doc=work.doc;result.files=work.files;result.title=work.title||row.title;result.token=shareToken(scope,row.expires_at)}
       else if(conflict||b.revision!==work.revision&&!b.doc)result.doc=work.doc;
+      if(!open&&(work.fileRevision||0)!==(b.fileRevision||0))result.files=work.files;
+      if(b.download===true&&!conflict){result.download=projectExport({...work,title:work.title||row.title})}
       if(conflict)return res.status(409).json({...result,reason:conflict,message:conflict==="locked"?"วัตถุกำลังถูกแก้ไขโดยสมาชิกอื่น":"มีงานฉบับใหม่"});
       res.json(result);
     }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
   };
+  app.post("/api/canvas-projects/:id/open",express.json({limit:"2kb"}),route((req,res)=>collaboration(req,res,true,true)));
+  app.post("/api/canvas-projects/:id/sync",express.json({limit:"8mb"}),route((req,res)=>collaboration(req,res,false,true)));
   app.post("/api/collab/:id/open",express.json({limit:"2kb"}),route((req,res)=>collaboration(req,res,true)));
   app.post("/api/collab/:id/sync",express.json({limit:"8mb"}),route((req,res)=>collaboration(req,res,false)));
   app.get("/api/shares/:id/archive",route(async(req,res)=>{
     if(!ID.test(req.params.id))return unavailable(res);
     const {rows:[row]}=await db.query("SELECT title,snapshot FROM app.presentation_shares WHERE id=$1 AND owner_id=$2",[req.params.id,String(req.userId)]);
     if(row?.snapshot?.kind!==collabKind)return unavailable(res);
+    if(row.snapshot.projectId){
+      const {rows:[p]}=await db.query("SELECT data FROM app.projects WHERE user_id=$1 AND name=$2",[req.userId,projectKey(row.snapshot.projectId)]);
+      if(p?.data?.kind!==projectKind)return unavailable(res);
+      return res.json(projectExport(p.data));
+    }
     res.json({title:row.title,doc:row.snapshot.doc,files:row.snapshot.files});
   }));
   // The token is scoped to this opened share, never grants editor/project access,
@@ -188,4 +265,4 @@ function setupShares(app,db,guard){
     try{res.json({updates:filterPage(row.snapshot,b.page,b.selections)})}catch{return res.status(400).json({message:"ตัวกรอง Slicer ไม่ถูกต้องหรือไม่สามารถคำนวณได้"})}
   }));
 }
-module.exports={validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
+module.exports={PROJECT_PREFIX,validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};

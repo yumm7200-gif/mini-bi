@@ -864,10 +864,10 @@ $("forget").onclick=async()=>{
   if(name===current){current="";raw=[];$("app").hidden=true;try{localStorage.removeItem("mini-bi-last")}catch{};window.setRoute?.("welcome","หน้าแรก",false)}
   $("saved").textContent="";listRecent();
 };
-if(location.pathname!=="/collab")listRecent();
+if((location.pathname!=="/collab"&&location.pathname!=="/canvas/project"))listRecent();
 addEventListener("DOMContentLoaded",async()=>{
   try{
-    if(location.pathname==="/collab")return;
+    if((location.pathname==="/collab"||location.pathname==="/canvas/project"))return;
     if(window.mbCloudReady)await window.mbCloudReady;
     const slug=window.getRoute?window.getRoute():"";
     if(slug==="welcome")return;

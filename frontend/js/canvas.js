@@ -671,6 +671,8 @@ const CV_RIBBON_ICONS={
   eyeOff:'<path d="m3 3 18 18M2 12s4-7 10-7 10 7 10 7a16 16 0 0 1-3 4M8 18a10 10 0 0 1-6-6"/>',
   lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   unlock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0"/>',
+  folder:'<path d="M3 7V5h7l2 3h9v12H3z"/>',
+  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
 };
 function ribbonIcon(key){
@@ -996,7 +998,15 @@ function ui(){
   const home=panel("หน้าแรก"),ins=panel("แทรก"),des=panel("ออกแบบ"),view=panel("มุมมอง");ins.classList.add("cv-insert-panel");
   selBoard=el("select",{ariaLabel:"เลือกแดชบอร์ด"});selBoard.append(el("option",{value:"shared",textContent:"แดชบอร์ดรวม (หลายไฟล์)"}),el("option",{value:"file",textContent:"Canvas ของไฟล์ปัจจุบัน"}));selBoard.onchange=()=>{boardMode=selBoard.value;window.showCanvas()};
   const batch=el("input",{type:"file",multiple:true,accept:".csv,.xlsx,.xls",hidden:true});batch.onchange=async()=>{const files=[...batch.files];batch.value="";if(!files.length)return;const status=$("cv-import-status");status.textContent="กำลังนำเข้า "+files.length+" ไฟล์…";try{const result=await cvImportFiles(files);cvFiles=await cvFileRecords();sync();status.textContent="เพิ่ม "+result.added.length+" ตาราง"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}catch(e){status.textContent="นำเข้าไม่สำเร็จ"}};
-  const controls=el("div",{id:"cv-ribbon-board",className:"cv-board-bar"});if(collab)controls.append(ribbonButton("share","ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("span",{id:"cv-collab-status",role:"status"}),el("span",{id:"cv-collab-online"}),ribbonButton("page","แก้ไขงานชนกัน",()=>window.resolveCollab?.()));else controls.append(ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload})),el("span",{id:"cv-import-status",role:"status"}),batch);
+  const controls=el("div",{id:"cv-ribbon-board",className:"cv-board-bar"});
+  if(collab){
+    controls.append(ribbonButton("folder",window.canvasProjectOwner?"โปรเจกต์ของฉัน":"ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("strong",{textContent:window.canvasProjectTitle||"งานร่วมกัน"}),ribbonButton("download","ดาวน์โหลด",()=>window.downloadCollab?.()));
+    if(window.canvasProjectOwner){
+      batch.onchange=()=>{const files=[...batch.files];batch.value="";if(files.length)window.importProjectData?.(files)};
+      controls.append(ribbonButton("page","นำเข้าข้อมูล",()=>batch.click()),batch,ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:window.canvasProjectTitle,build:buildPresentationSnapshot,buildCollab:buildCollabPayload,projectId:window.canvasProjectId,beforeShare:window.flushProjectCollab})));
+    }
+    controls.append(el("span",{id:"cv-collab-status",role:"status"}),el("span",{id:"cv-collab-online"}),ribbonButton("page","แก้ไขงานชนกัน",()=>window.resolveCollab?.()));
+  }else controls.append(ribbonButton("folder","โปรเจกต์ของฉัน",()=>window.openProjectLibrary?.()),ribbonButton("page","บันทึกเป็นโปรเจกต์",()=>window.createCanvasProject?.(buildCollabPayload(),boardMode==="shared"?"แดชบอร์ดรวม":current)),ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload})),el("span",{id:"cv-import-status",role:"status"}),batch);
   undoButton=ribbonButton("undo","เลิกทำ",()=>historyStep(false));undoButton.title="Undo (Ctrl+Z)";
   redoButton=ribbonButton("redo","ทำซ้ำ",()=>historyStep(true));redoButton.title="Redo (Ctrl+Y / Ctrl+Shift+Z)";
   group(home,"ประวัติ",undoButton,redoButton);updateHistoryButtons();
@@ -1116,9 +1126,10 @@ window.openCollabCanvas=(doc,files)=>{
   document.documentElement.classList.add("bi-collab");if(!stage())ui();render();
 };
 window.collabFiles=()=>collab?cvFiles:[];
+window.collabSetFiles=files=>{if(collab){cvFiles=files;sync()}};
 window.collabDoc=()=>collab?JSON.parse(JSON.stringify({...cv,cur:0})):null;
-window.collabApply=doc=>{if(!collab)return;const page=cv.cur;cv=normalizeCanvasDoc({...doc,cur:page});S=null;M.clear();resetHistory();render()};
-window.collabBusy=()=>!!(S||document.querySelector("dialog[open],[contenteditable=true]")||P);
+window.collabApply=doc=>{if(!collab)return;const page=cv.cur;cv=normalizeCanvasDoc({...doc,cur:page});const ids=new Set(pg().map(it=>it.id));for(const id of M)if(!ids.has(id))M.delete(id);if(!ids.has(S))S=null;resetHistory();render()};
+window.collabBusy=()=>!!(document.querySelector("dialog[open],[contenteditable=true]")||P);
 window.collabClear=()=>{if(!collab)return;cv=blank();cvFiles=[];S=null;M.clear();resetHistory();$("app").hidden=true;for(const d of document.querySelectorAll("dialog[open]"))d.close();stage()?.replaceChildren()};
 window.showCanvas=async()=>{
   if(collab)return;

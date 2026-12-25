@@ -33,12 +33,14 @@ module.exports = function auth(app, db) {
     } catch (e) { next(e); }
   };
   app.use(["/api/datasets", "/api/query", "/api/projects"], guard);
-  require("./shares").setupShares(app, db, guard);
+  const {setupShares,PROJECT_PREFIX}=require("./shares");
+  setupShares(app, db, guard);
+  app.use("/api/projects/:name",(req,res,next)=>req.params.name.startsWith(PROJECT_PREFIX)?res.status(404).json({message:"ไม่พบงาน"}):next());
   app.post("/api/auth/logout", guard, wrap(async (req, res) => {
     await db.query("DELETE FROM app.sessions WHERE token_hash=$1", [req.tokenHash]); res.json({ ok: true });
   }));
   app.get("/api/projects", wrap(async (req, res) => {
-    const r = await db.query("SELECT name,version,updated_at,pinned FROM app.projects WHERE user_id=$1 ORDER BY pinned DESC,updated_at DESC", [req.userId]);
+    const r = await db.query("SELECT name,version,updated_at,pinned FROM app.projects WHERE user_id=$1 AND left(name,length($2))<>$2 ORDER BY pinned DESC,updated_at DESC", [req.userId,PROJECT_PREFIX]);
     res.json({ projects: r.rows });
   }));
   app.get("/api/projects/:name", wrap(async (req, res) => {
@@ -57,7 +59,7 @@ module.exports = function auth(app, db) {
     if (!data || name.length > 200) return res.status(400).json({ message: "ข้อมูลไม่ถูกต้อง" });
     const presentation = "__mini_bi_presentation_v1__";
     if (name === presentation && (data.kind !== "mini-bi-presentation-v1" || (data.doc != null && !Array.isArray(data.doc.pages)))) return res.status(400).json({ message: "ข้อมูลแดชบอร์ดไม่ถูกต้อง" });
-    const count = await db.query("SELECT count(*)::int AS n FROM app.projects WHERE user_id=$1 AND name<>$2 AND name<>$3", [req.userId, name, presentation]);
+    const count = await db.query("SELECT count(*)::int AS n FROM app.projects WHERE user_id=$1 AND name<>$2 AND name<>$3 AND left(name,length($4))<>$4", [req.userId, name, presentation,PROJECT_PREFIX]);
     if (name !== presentation && count.rows[0].n >= 20) return res.status(400).json({ message: "เก็บได้สูงสุด 20 งาน" });
     const expected = Number(version);
     if (!Number.isSafeInteger(expected) || expected < 0) return res.status(400).json({ message: "เวอร์ชันงานไม่ถูกต้อง" });
