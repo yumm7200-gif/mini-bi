@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="th" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Mini BI</title>
 <link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico?v=9873979018bf">
-<script>window.isCanvasCloudRoute=location.pathname==="/collab"||location.pathname==="/canvas/project";try{const t=localStorage.getItem("mini-bi-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;else if(t==="auto")delete document.documentElement.dataset.theme}catch{}</script>
+<script src="/js/bootstrap.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:ital,wght@0,400;0,700;1,400;1,700&family=Kanit:ital,wght@0,400;0,700;1,400;1,700&family=Prompt:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans+Thai:wght@400;700&family=Mitr:wght@400;700&family=Mali:ital,wght@0,400;0,700;1,400;1,700&family=Charm:wght@400;700&display=swap">
@@ -21,6 +21,13 @@
 <select id="sheet" aria-label="ชีต" hidden></select><label><input type="checkbox" id="dedupe"> ลบแถวซ้ำ</label></div>
 <div class="bar rgrp" data-cap="Recent files">ไฟล์ล่าสุด <select id="recent" aria-label="ไฟล์ล่าสุด"></select><button id="forget" class="btn-subtle btn-danger-text">ลบจากรายการ</button><span id="saved" role="status"></span></div>
 </div></header>
+<section id="project-opening" aria-labelledby="project-opening-title">
+<div class="project-opening-card" role="status" aria-live="polite">
+<span class="project-opening-spinner" aria-hidden="true"></span>
+<h2 id="project-opening-title">กำลังเปิดโปรเจกต์…</h2>
+<p>กำลังโหลดงานจากคลาวด์ กรุณารอสักครู่</p>
+<div id="project-opening-help" hidden><p>ใช้เวลานานกว่าปกติ</p><a href="">ลองโหลดใหม่</a> · <a href="/canvas/project">กลับรายการโปรเจกต์</a></div>
+</div></section>
 <section id="welcome" aria-labelledby="wtitle"><div class="wcard">
 <div class="whead"><h2 id="wtitle">ยินดีต้อนรับสู่ Mini BI</h2><p>เปิดไฟล์ข้อมูลหรือโปรเจกต์งานนำเสนอเพื่อเริ่มต้นใช้งาน</p></div>
 <div class="wbody">
