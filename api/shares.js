@@ -243,7 +243,7 @@ function setupShares(app,db,guard){
       const member=scope;
       if(!presence[member]&&Object.keys(presence).length>=100){await client.query("ROLLBACK");return res.status(429).json({message:"ห้องทำงานเต็ม"})}
       const selected=Array.isArray(b.selected)?b.selected.filter(x=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(x)).slice(0,100):[];
-      const locked=new Set(Object.entries(presence).filter(([k])=>k!==member).flatMap(([,p])=>p.selected||[]));
+      const locked=new Set(Object.entries(presence).filter(([k,p])=>k!==member&&Number(p.lockUntil??p.until)>now).flatMap(([,p])=>p.selected||[]));
       const from=work.revision,previousDoc=work.doc,patch=b.delta!==undefined,full=b.doc!==undefined,wantsDelta=b.deltaVersion===1;
       let conflict=null,edited=false,change=null;
       if(!open&&(patch||full)){
@@ -258,8 +258,8 @@ function setupShares(app,db,guard){
         }
       }
       const wanted=selected.filter(x=>!locked.has(x)),prior=presence[member];
-      // Lease lasts 35s; refresh only on selection change or when close to expiry.
-      if(!prior||!deltaSync.same(prior.selected,wanted)||prior.until-now<20000)presence[member]={selected:wanted,until:now+35000};
+      // Presence stays alive for 35s; object locks expire independently after 6s.
+      if(!prior||!deltaSync.same(prior.selected,wanted)||prior.until-now<20000||(wanted.length&&Number(prior.lockUntil||0)-now<3000))presence[member]={selected:wanted,until:now+35000,lockUntil:wanted.length?now+6000:0};
       const presenceChanged=!deltaSync.same(oldPresence,presence);
       work.presence=presence;
       if(edited||presenceChanged){

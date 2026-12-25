@@ -12,6 +12,18 @@
   ], has=t=>types.some(x=>x[0]===t);
   const fmt=v=>Number.isFinite(v)?v.toLocaleString("th-TH",{maximumFractionDigits:2}):"–";
   const palettes=["#118dff","#1261a0","#e66c37","#744ec2","#009b91","#b62578","#c38b00","#3975a7"];
+  // A chosen Canvas accent becomes the first series/slice and a distinct,
+  // deterministic palette for subsequent series. Keep old defaults when unset.
+  function paletteColor(palette,index,accent){
+    if(!/^#[0-9a-f]{6}$/i.test(accent||""))return palette[index%palette.length];
+    if(index===0)return accent.toLowerCase();
+    const rgb=[1,3,5].map(i=>parseInt(accent.slice(i,i+2),16)/255),[r,g,b]=rgb,max=Math.max(...rgb),min=Math.min(...rgb),d=max-min,l=(max+min)/2;
+    let h=0;if(d)h=60*(max===r?((g-b)/d+6)%6:max===g?(b-r)/d+2:(r-g)/d+4);
+    h=(h+index*137.508)%360;
+    const sat=Math.max(.47,Math.min(.77,d?d/(1-Math.abs(2*l-1)):.55)),light=Math.max(.37,Math.min(.58,l+(index%2?.06:-.06))),c=(1-Math.abs(2*light-1))*sat,x=c*(1-Math.abs((h/60)%2-1)),m=light-c/2;
+    const v=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];
+    return "#"+v.map(n=>Math.round((n+m)*255).toString(16).padStart(2,"0")).join("");
+  }
   function waterfall(values){let n=0;return values.map(v=>{if(!Number.isFinite(v))return null;const start=n;n+=v;return [start,n]})}
   // Recursive slice-and-dice treemap. Positive areas are exactly proportional.
   function tiles(values,x,y,w,h){
@@ -51,7 +63,7 @@
     }else if(type==="funnel"){
       if(values.some(v=>Number.isFinite(v)&&v<0))return notice("Funnel ไม่รองรับค่าติดลบ");
       const max=Math.max(...values.filter(Number.isFinite));if(!(max>0))return notice("Funnel ต้องมีค่ามากกว่าศูนย์");
-      datasets[0].data=values.map(v=>Number.isFinite(v)?[-v/2,v/2]:null);datasets[0].backgroundColor=values.map((_,i)=>palettes[i%palettes.length]);opts.indexAxis="y";opts.scales={x:{min:-max/2,max:max/2,display:false},y:axis};opts.plugins.tooltip.callbacks.afterLabel=c=>"เทียบขั้นแรก "+(values[0]>0?(values[c.dataIndex]/values[0]*100).toFixed(1)+"%":"–");
+      datasets[0].data=values.map(v=>Number.isFinite(v)?[-v/2,v/2]:null);datasets[0].backgroundColor=values.map((_,i)=>paletteColor(palettes,i,o.paletteAccent));opts.indexAxis="y";opts.scales={x:{min:-max/2,max:max/2,display:false},y:axis};opts.plugins.tooltip.callbacks.afterLabel=c=>"เทียบขั้นแรก "+(values[0]>0?(values[c.dataIndex]/values[0]*100).toFixed(1)+"%":"–");
     }else if(type==="gauge"){
       const target=Number(p.gaugeTarget),value=p.gaugeValue,g=gauge(value,target);if(!g)return notice("กำหนดเป้าหมายเป็นตัวเลขมากกว่าศูนย์ และใช้ค่าที่ไม่ติดลบ");
       base="doughnut";datasets=[{data:g.segments,backgroundColor:[accent,"#d9e2ea"],borderWidth:0}];opts={...opts,scales:{},rotation:-90,circumference:180,cutout:"77%",onClick:()=>{},plugins:{legend:{display:false},tooltip:{callbacks:{label:()=>formatted(value,ratio,"actual")+" / "+formatted(target,ratio,"actual")}}}};
@@ -60,9 +72,9 @@
       if(values.some(v=>Number.isFinite(v)&&v<0))return notice("Treemap ไม่รองรับค่าติดลบ");
       if(!values.some(v=>v>0))return notice("Treemap ต้องมีค่ามากกว่าศูนย์");
       let rects=[];opts.scales={x:{display:false},y:{display:false}};datasets[0].backgroundColor="transparent";datasets[0].hoverBackgroundColor="transparent";opts.onClick=(e)=>{const r=rects.find(r=>e.x>=r.x&&e.x<=r.x+r.w&&e.y>=r.y&&e.y<=r.y+r.h);if(r)onPoint(r.i)};
-      plugins.push({id:"biTreemap",afterDatasetsDraw(ch){const a=ch.chartArea,c=ch.ctx;rects=tiles(values,a.left,a.top,a.width,a.height);c.save();for(const r of rects){c.fillStyle=palettes[r.i%palettes.length];c.fillRect(r.x+1,r.y+1,Math.max(0,r.w-2),Math.max(0,r.h-2));if(r.w>30&&r.h>26){c.save();c.beginPath();c.rect(r.x+3,r.y+3,r.w-6,r.h-6);c.clip();c.font="600 12px sans-serif";c.fillStyle="#fff";c.fillText(names[r.i],r.x+7,r.y+17);if(r.h>42)c.fillText(formatted(r.v),r.x+7,r.y+34);c.restore()}}c.restore()},afterEvent(ch,args){const e=args.event,r=e.type==="mouseout"?null:rects.find(r=>e.x>=r.x&&e.x<=r.x+r.w&&e.y>=r.y&&e.y<=r.y+r.h);if(ch.tooltip){ch.tooltip.setActiveElements(r?[{datasetIndex:0,index:r.i}]:[],{x:e.x||0,y:e.y||0});args.changed=true}}});
+      plugins.push({id:"biTreemap",afterDatasetsDraw(ch){const a=ch.chartArea,c=ch.ctx;rects=tiles(values,a.left,a.top,a.width,a.height);c.save();for(const r of rects){c.fillStyle=paletteColor(palettes,r.i,o.paletteAccent);c.fillRect(r.x+1,r.y+1,Math.max(0,r.w-2),Math.max(0,r.h-2));if(r.w>30&&r.h>26){c.save();c.beginPath();c.rect(r.x+3,r.y+3,r.w-6,r.h-6);c.clip();c.font="600 12px sans-serif";c.fillStyle="#fff";c.fillText(names[r.i],r.x+7,r.y+17);if(r.h>42)c.fillText(formatted(r.v),r.x+7,r.y+34);c.restore()}}c.restore()},afterEvent(ch,args){const e=args.event,r=e.type==="mouseout"?null:rects.find(r=>e.x>=r.x&&e.x<=r.x+r.w&&e.y>=r.y&&e.y<=r.y+r.h);if(ch.tooltip){ch.tooltip.setActiveElements(r?[{datasetIndex:0,index:r.i}]:[],{x:e.x||0,y:e.y||0});args.changed=true}}});
     }
     return new Chart(canvas,{type:base,data:{labels:names,datasets},options:opts,plugins});
   }
-  return {types,has,waterfall,tiles,gauge,sliced,draw};
+  return {types,has,waterfall,tiles,gauge,sliced,draw,paletteColor};
 });
