@@ -328,7 +328,7 @@ const handles=(d,it)=>{if(it.t==="connector"){connectorHandles(d,it);return}
       const sx=e.clientX,sy=e.clientY,original={x:it.x,y:it.y,w:it.w,h:it.h},o={...original,h:it.t==="text"?d.offsetHeight:it.h};
       g.onpointermove=m=>{const next=resizeObject(o,k,(m.clientX-sx)/K,(m.clientY-sy)/K,it.t);Object.assign(it,next);geo(d,it);
         if(it.t==="text"){const content=Math.max(12,d.querySelector(".tx")?.scrollHeight||12),side=k==="w"||k==="e";it.h=side?content:Math.max(next.h,content);if(k.includes("n"))it.y=o.y+o.h-it.h;geo(d,it)}
-        refreshConnectors()};
+        refreshConnectors();window.collabPreviewDrag?.([it])};
       const end=cancel=>{g.onpointermove=g.onpointerup=g.onpointercancel=g.onlostpointercapture=null;if(cancel){Object.assign(it,original);geo(d,it);refreshConnectors()}if(!cancel){if(it.t==="chart"&&it.spec.type==="card")upd(it);save();syncPages()}};
       g.onpointerup=()=>end(false);g.onpointercancel=g.onlostpointercapture=()=>end(true)};
     d.append(g)})};
@@ -402,7 +402,7 @@ const down=(e,it,d)=>{
     if(smartGuides&&typeof BICanvasTools!=="undefined"&&!m.altKey&&!move.some(([i])=>i.t==="connector")){
       const b=BICanvasTools.bounds(move.map(([i,o])=>({...liveBounds(i),x:o.x,y:o.y}))),other=pg().filter(i=>!M.has(i.id)&&!i.hide&&i.t!=="connector").map(liveBounds),[W,H]=cv.size;
       if(b){const match=BICanvasTools.snap(b,other,W,H,dx,dy,6/Math.max(K,.1));dx=match.dx;dy=match.dy;showSmartGuides(match)}
-    }else clearSmartGuides();for(const [i,o] of move){if(i.t==="connector")moveConnector(i,o,dx,dy);else{i.x=Math.round(o.x+dx);i.y=Math.round(o.y+dy)}const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors()};
+    }else clearSmartGuides();for(const [i,o] of move){if(i.t==="connector")moveConnector(i,o,dx,dy);else{i.x=Math.round(o.x+dx);i.y=Math.round(o.y+dy)}const n=findNode(i.id);if(n)geo(n,i)}refreshConnectors();window.collabPreviewDrag?.(move.map(([it])=>it))};
   const finish=(m,cancel)=>{d.onpointermove=d.onpointerup=d.onpointercancel=d.onlostpointercapture=null;const target=!cancel&&m&&dragged?pageDropTarget(m.clientX,m.clientY):null;highlightPageDrop(null);
     if(cancel){clearSmartGuides();restore();return}if(target){clearSmartGuides();restore();moveSelectionToPage(Number(target.dataset.pageIndex));return}if(!dragged)return;
     const r=stage().getBoundingClientRect();if(m.clientX<r.left||m.clientX>r.right||m.clientY<r.top||m.clientY>r.bottom){clearSmartGuides();restore();return}
@@ -432,7 +432,7 @@ function mk(it){
   d.oncontextmenu=e=>{if(P||collab&&window.collabLocked?.(it.id)||d.querySelector("[contenteditable=true]"))return;e.preventDefault();e.stopPropagation();if(!M.has(it.id))pick(it.id);else{S=it.id;mark()}menu(e.clientX,e.clientY,true)};
   if(it.id===S&&!P){d.classList.add("sel");if(!it.lock&&M.size<=1)handles(d,it)}
   return d}
-function upd(it){const o=stage().querySelector(`[data-id="${it.id}"]`);if(!o)return;o._ch?.destroy();const n=mk(it);o.replaceWith(n);n._go?.();if(it.t==="chart")for(const k of pg().filter(i=>i.t==="kpi"&&i.source?.kind==="canvas"&&i.source.id===it.id)){const d=findNode(k.id);if(d)d.replaceWith(mk(k))}refreshConnectors();syncPages()}
+function upd(it){const o=stage().querySelector(`[data-id="${it.id}"]`);if(!o)return;o._ch?.destroy();const n=mk(it);o.replaceWith(n);n._go?.();if(it.t==="chart")for(const k of pg().filter(i=>i.t==="kpi"&&i.source?.kind==="canvas"&&i.source.id===it.id)){const d=findNode(k.id);if(d)d.replaceWith(mk(k))}refreshConnectors();syncPages();window.collabPaintPresence?.()}
 function pick(id){const t=pg().find(i=>i.id===id);setCanvasSelection(t?selectionMembers(pg(),[id]):[],id)}
 // View-only zoom never changes slide coordinates or saved chart data.
 function canvasZoomScale(W,H,aw,ah,presenting,factor){return presenting?Math.min(aw/W,ah/H):Math.min(1,aw/W)*factor}
@@ -441,7 +441,7 @@ function fit(){const [W,H]=cv.size,wrap=$("cvwrap"),compact=matchMedia("(max-wid
 }
 function changeCanvasZoom(factor){const wrap=$("cvwrap");zoomFactor=Math.max(1,Math.min(6,factor));const x=(wrap.scrollLeft+wrap.clientWidth/2)/K,y=(wrap.scrollTop+wrap.clientHeight/2)/K;fit();wrap.scrollLeft=Math.max(0,x*K-wrap.clientWidth/2);wrap.scrollTop=Math.max(0,y*K-wrap.clientHeight/2)}
 function render(){const st=stage();st.querySelectorAll(".chart").forEach(c=>c._ch?.destroy());st.replaceChildren(...pg().map(i=>{try{return mk(i)}catch(e){console.warn("Canvas item",i.id,e);const fallback=el("div",{className:"cvi cv-broken-item",textContent:"แสดงวัตถุไม่ได้: "+e.message});fallback.dataset.id=i.id;Object.assign(fallback.style,{left:(i.x||0)+"px",top:(i.y||0)+"px",width:(i.w||200)+"px",height:(i.h||100)+"px"});fallback.onpointerdown=()=>{S=i.id};return fallback}}));if(typeof BICanvasTools!=="undefined")for(const it of BICanvasTools.masterItems(cv.master,cv.size).reverse()){const d=mk(it);d.classList.add("cv-master-object");d.removeAttribute("data-id");d.onpointerdown=d.oncontextmenu=d.ondblclick=null;st.prepend(d)}
-  st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync();if(P)canvasInk?.mount()}
+  st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync();window.collabPaintPresence?.();if(P)canvasInk?.mount()}
 const go=i=>{cv.cur=i;S=null;M.clear();save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
 const add=it=>{if(it.t==="chart"&&it.spec){const used=new Set(cv.pages.flatMap(p=>p.items.filter(i=>i.t==="chart").map(i=>i.spec?.chartId)));if(!it.spec.chartId||used.has(it.spec.chartId))it.spec.chartId=newChartId()}M.clear();const n=pg().length%8*30;Object.assign(it,{id:uid(),x:60+n,y:60+n});pg().push(it);M.add(it.id);S=it.id;save();render()};
 const orderItem=front=>{const items=pg(),it=cur();if(!it)return;const ids=new Set(M.size?[...M]:[it.id]),selected=items.filter(i=>ids.has(i.id)),rest=items.filter(i=>!ids.has(i.id));cv.pages[cv.cur].items=front?[...rest,...selected]:[...selected,...rest];save();render()};

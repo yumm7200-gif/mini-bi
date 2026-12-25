@@ -6,7 +6,7 @@ const scrypt = require("util").promisify(crypto.scrypt);
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const wrap = (f) => (req, res, next) => f(req, res).catch(next);
 
-module.exports = function auth(app, db) {
+module.exports = function auth(app, db, live=null) {
   const limiter = rateLimit({ windowMs: 15 * 60_000, limit: 20 });
   const small = express.json({ limit: "2kb" });
   const read = (b) => [String(b?.username || "").trim().toLowerCase(), String(b?.password || "")];
@@ -34,10 +34,10 @@ module.exports = function auth(app, db) {
   };
   app.use(["/api/datasets", "/api/query", "/api/projects"], guard);
   const {setupShares,PROJECT_PREFIX}=require("./shares");
-  setupShares(app, db, guard);
+  setupShares(app, db, guard, live);
   app.use("/api/projects/:name",(req,res,next)=>req.params.name.startsWith(PROJECT_PREFIX)?res.status(404).json({message:"ไม่พบงาน"}):next());
   app.post("/api/auth/logout", guard, wrap(async (req, res) => {
-    await db.query("DELETE FROM app.sessions WHERE token_hash=$1", [req.tokenHash]); res.json({ ok: true });
+    await db.query("DELETE FROM app.sessions WHERE token_hash=$1", [req.tokenHash]); live?.logout(req.tokenHash); res.json({ ok: true });
   }));
   app.get("/api/projects", wrap(async (req, res) => {
     const r = await db.query("SELECT name,version,updated_at,pinned FROM app.projects WHERE user_id=$1 AND left(name,length($2))<>$2 ORDER BY pinned DESC,updated_at DESC", [req.userId,PROJECT_PREFIX]);

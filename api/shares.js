@@ -84,7 +84,10 @@ function jsonbMutation(column,args,operations,doc){
   }
   return expression;
 }
-function setupShares(app,db,guard){
+function makeLiveCollab(db){
+  return require("./live-collab").createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMutation,projectPrefix:PROJECT_PREFIX,projectKind});
+}
+function setupShares(app,db,guard,live=null){
   let ready;const journal=deltaJournal();
   // The production runtime role has DML privileges only. The additive schema
   // migration in share-schema.sql runs once as the database owner.
@@ -121,16 +124,17 @@ function setupShares(app,db,guard){
   app.post("/api/canvas-projects/:id/files",express.json({limit:"8mb"}),route(async(req,res)=>{
     const id=req.params.id,files=req.body?.files;
     if(!validProjectId(id)||!Array.isArray(files)||!files.length)return res.status(400).json({message:"ไฟล์ไม่ถูกต้อง"});
-    const client=await db.connect();
+    const release=await live?.pause(req.userId,id);
+    let client;
     try{
-      await client.query("BEGIN");
+      client=await db.connect();await client.query("BEGIN");
       const {rows:[p]}=await client.query("SELECT data FROM app.projects WHERE user_id=$1 AND name=$2 FOR UPDATE",[req.userId,projectKey(id)]);
       const d=p?.data;if(d?.kind!==projectKind){await client.query("ROLLBACK");return unavailable(res)}
       const next={...d,files:[...d.files,...files],revision:d.revision+1,fileRevision:(d.fileRevision||0)+1};
       if(!validCollab(next)||Buffer.byteLength(JSON.stringify(next),"utf8")>8*1024*1024){await client.query("ROLLBACK");return res.status(400).json({message:"ไฟล์ซ้ำ ข้อมูลไม่ถูกต้อง หรือขนาดงานเกิน 8 MB"})}
       await client.query("UPDATE app.projects SET data=$3,version=version+1,updated_at=now() WHERE user_id=$1 AND name=$2",[req.userId,projectKey(id),JSON.stringify(next)]);
       await client.query("COMMIT");res.json({ok:true});
-    }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+    }catch(e){await client?.query("ROLLBACK").catch(()=>{});throw e}finally{client?.release();release?.()}
   }));
   app.use("/api/shares",guard);
   app.get("/api/shares",route(async(req,res)=>{
@@ -161,7 +165,7 @@ function setupShares(app,db,guard){
   app.delete("/api/shares/:id",route(async(req,res)=>{
     if(!ID.test(req.params.id))return unavailable(res);
     const {rows:[row]}=await db.query(`UPDATE app.presentation_shares SET revoked_at=COALESCE(revoked_at,now()),snapshot=CASE WHEN snapshot->>'kind'='mini-bi-collab-v1' THEN snapshot-'presence' ELSE NULL END,password_salt=NULL,password_hash=NULL WHERE owner_id=$1 AND id=$2 RETURNING ${columns}`,[String(req.userId),req.params.id]);
-    row?res.json(metadata(row)):unavailable(res);
+    if(row)live?.revoke(req.params.id);row?res.json(metadata(row)):unavailable(res);
   }));
   // Public metadata never includes a snapshot, salt, hash, owner, or attempt details.
   app.get("/api/share/:id",route(async(req,res)=>{
@@ -226,6 +230,9 @@ function setupShares(app,db,guard){
       }
       // All links and the owner use the same locked project row. Old links retain their legacy isolated document.
       const bound=row.snapshot.projectId;
+      // A WebSocket room is the writer while active. Old tabs can read or
+      // download the durable revision, but cannot silently overwrite it.
+      if(!open&&bound&&(b.delta!==undefined||b.doc!==undefined)&&live?.has(row.owner_id,bound)){await client.query("ROLLBACK");return res.status(409).json({reason:"live",message:"โปรดโหลดหน้าใหม่เพื่อแก้ไขร่วมกันแบบเรียลไทม์"})}
       let work=row.snapshot;
       if(bound){
         // Unchanged heartbeat reads just metadata and leases. Load the document
@@ -301,7 +308,7 @@ function setupShares(app,db,guard){
       const journalKey=bound?"project:"+String(row.owner_id)+":"+bound:"share:"+id;
       if(edited)journal.add(journalKey,from,work.revision,change);
       const result={revision:work.revision,fileRevision:work.fileRevision||0,online:Object.keys(presence).length,locked:[...locked],expiresAt:row.expires_at,deltaVersion:1,...(patch&&!conflict&&!open?{acceptedDelta:true}:{})};
-      if(open){result.doc=work.doc;result.files=work.files;result.title=work.title||row.title;result.token=shareToken(scope,row.expires_at)}
+      if(open){if(bound&&live)result.liveVersion=1;result.doc=work.doc;result.files=work.files;result.title=work.title||row.title;result.token=shareToken(scope,row.expires_at)}
       else if(conflict||b.revision!==work.revision&&!patch&&!full){
         const chain=wantsDelta&&!b.forceFull?journal.chain(journalKey,b.revision,work.revision):null;
         if(chain)result.deltas=chain;else result.doc=work.doc;
@@ -337,4 +344,4 @@ function setupShares(app,db,guard){
     try{res.json({updates:filterPage(row.snapshot,b.page,b.selections)})}catch{return res.status(400).json({message:"ตัวกรอง Slicer ไม่ถูกต้องหรือไม่สามารถคำนวณได้"})}
   }));
 }
-module.exports={deltaJournal,jsonbMutation,PROJECT_PREFIX,validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
+module.exports={makeLiveCollab,deltaJournal,jsonbMutation,PROJECT_PREFIX,validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
