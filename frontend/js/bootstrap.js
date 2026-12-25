@@ -2,6 +2,7 @@
 (()=>{
   const root=document.documentElement,path=location.pathname;
   const params=new URLSearchParams(location.search);
+  window.biGuestWorkspace=path==="/collab";
   window.biLegacyCanvasReturn=path==="/canvas"&&params.get("from")==="projects";
   window.biProjectLibrary=path==="/report"&&!params.has("project")&&!params.has("legacy");
   window.biProjectWorkspace=["/report","/table","/model","/dax","/tmdl"].includes(path)&&params.has("project");

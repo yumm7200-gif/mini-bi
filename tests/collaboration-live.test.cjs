@@ -40,9 +40,11 @@ test("two authorized WebSocket clients see live delta, active frame and a single
    return {ws,wait,send:b=>ws.send(JSON.stringify({type:"sync",...b}))};
  };
  try{
-   const a=await connect(true,ownerSession,project),joined=await a.wait("joined");assert.equal(joined.revision,1);
-   const b=await connect(false,guestSession,share);await b.wait("joined");
-   b.send({requestId:1,revision:1,selected:["a"],focus:["a"]});
+   const a=await connect(true,ownerSession,project),joined=await a.wait("joined");assert.equal(joined.revision,1);assert.deepEqual(joined.self,{name:"owner",color:"#2563eb",owner:true,view:"canvas",page:0});
+   const b=await connect(false,guestSession,share);const guestJoined=await b.wait("joined");assert.equal(guestJoined.self.name,"collaborator");assert.equal(guestJoined.self.owner,false);assert.notEqual(guestJoined.self.color,joined.self.color);
+   b.send({requestId:99,revision:1,selected:[],focus:[],view:"table",page:0});
+   const roster=await a.wait("presence",m=>m.peers.some(p=>p.view==="table"));assert.equal(roster.peers[0].name,"collaborator");assert.equal(roster.peers[0].page,0);assert.equal(writes,0);assert.deepEqual(Object.keys(roster.peers[0]).sort(),["active","color","name","owner","page","preview","selected","view"]);
+   b.send({requestId:1,revision:1,selected:["a"],focus:["a"],view:"canvas",page:0});
    const selected=await a.wait("presence",m=>m.locked.includes("a"));assert.equal(selected.peers[0].name,"collaborator");assert.deepEqual(selected.peers[0].selected,["a"]);assert(!JSON.stringify(selected).includes(guestSession));
    b.ws.send(JSON.stringify({type:"preview",positions:[{id:"a",x:42,y:20,w:100,h:50},{id:"b",x:1,y:1,w:10,h:10}]}));
    const ghost=await a.wait("presence",m=>m.peers.some(p=>p.preview?.length));

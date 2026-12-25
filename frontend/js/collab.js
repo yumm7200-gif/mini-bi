@@ -14,6 +14,7 @@
   let liveMode=false,socket=null,liveReady=false,epoch=null,durableBase=null,durableRevision=0,reconnectTimer=null,requestSerial=0,livePeers=[],liveSendTimer=null,pendingRequests=new Map(),durableFull=false,pendingDurable=null,previewTimer=null,previewPositions=[];
   let debounce=null,activeSync=null,pointerDown=false,syncProblem="",draftProblem=false,recoveredRecord=null,lastSavedAt=0,recoveryPending=false,deltaEnabled=false,forceFull=false,saveDue=0,online=1;
   const recovery=owner?util.recoveryStore(localStorage,localStorage.getItem("mbUser")||"",id,clientId):null;
+  let selfPeer=null,rosterKey="",roster=null,peerView="canvas",peerPage=0;
   let base=null,revision=0,fileRevision=0,token="",selected=[],locked=new Set(),timer=null,expiryTimer=null,busy=false,stopped=false,conflict=null,opening=false;
   const status=t=>{const n=document.getElementById("cv-collab-status");if(n)n.textContent=t};
   const accountOk=()=>!!session&&session===localStorage.getItem("mbToken");
@@ -21,12 +22,33 @@
   const changed=()=>base&&current()&&util.key(current())!==util.key(base);
   const editing=()=>pointerDown||root.collabBusy();
   const unsaved=()=>liveMode?durableBase&&current()&&util.key(util.clean(current()))!==util.key(durableBase):changed();
+  const viewNames={canvas:"Canvas",report:"Report",table:"Table",model:"Model",dax:"DAX",tmdl:"TMDL"};
+  function paintRoster(){
+    if(stopped||!base)return;
+    const host=document.getElementById("ribbon")?.querySelector?.("h1");if(!host)return;
+    if(!roster){roster=node("details");roster.id="cv-presence-roster";roster.className="cv-presence-roster";roster.append(node("summary"),node("div"));host.append(roster)}
+    const people=[selfPeer||{name:localStorage.getItem("mbUser")||"คุณ",owner,color:"#64748b",view:peerView,page:peerPage},...livePeers];
+    const key=JSON.stringify([liveReady,online,people.map(p=>[p.name,p.color,p.owner,p.view,p.page])]);if(key===rosterKey)return;rosterKey=key;
+    const [summary,list]=roster.children;summary.replaceChildren();
+    for(const p of people.slice(0,3)){const chip=node("span",p.name);chip.className="cv-presence-chip";chip.title=p.name;chip.style.setProperty("--peer-color",/^#[0-9a-f]{6}$/i.test(p.color)?p.color:"#64748b");summary.append(chip)}
+    summary.append(node("span",liveReady?"ออนไลน์ "+online+" คน":online>1?"ออนไลน์ "+online+" คน":"คุณ"));
+    list.className="cv-presence-list";list.replaceChildren(node("strong","ผู้ร่วมงาน"));
+    people.forEach((p,i)=>{const row=node("div"),dot=node("span"),info=node("div");row.className="cv-presence-person";dot.className="cv-presence-dot";dot.style.setProperty("--peer-color",/^#[0-9a-f]{6}$/i.test(p.color)?p.color:"#64748b");const title=node("strong",p.name+(i===0?" (คุณ)":"")),where=viewNames[p.view]||"Canvas";info.append(title,node("small",(p.owner?"เจ้าของ · ":"ผู้ร่วมแก้ไข · ")+where+(p.view==="canvas"&&Number.isInteger(p.page)?" · หน้า "+(p.page+1):"")));row.append(dot,info);list.append(row)});
+    if(!liveReady&&online>1)list.append(node("small","รอการเชื่อมต่อเรียลไทม์เพื่อแสดงชื่อคนอื่น"));
+  }
+  root.collabPresenceLocation=(view,page)=>{
+    const nextView=viewNames[view]?view:"canvas",nextPage=Number.isInteger(page)&&page>=0?page:peerPage;
+    if(peerView===nextView&&peerPage===nextPage)return;
+    peerView=nextView;peerPage=nextPage;if(nextView!=="canvas"){selected=[];pointerDown=false}
+    if(selfPeer){selfPeer={...selfPeer,view:peerView,page:peerPage}}paintRoster();lockSoon();
+  };
   function paintPeers(){
     const stage=document.getElementById("cvstage");if(!stage?.querySelectorAll)return;
     for(const n of stage.querySelectorAll(".cv-live-peer-frame"))n.remove();
     if(stage.closest(".cvp"))return;
     const items=new Map([...stage.children].filter(n=>n.dataset?.id).map(n=>[n.dataset.id,n]));
     for(const peer of livePeers)for(const id of peer.selected||[]){
+      if(peer.view&&peer.view!=="canvas"||Number.isInteger(peer.page)&&peer.page!==peerPage)continue;
       const item=items.get(id);if(!item)continue;
       const active=peer.active?.includes(id),frame=node("span"),label=node("span",peer.name+(active?" · กำลังแก้ไข":""));frame.className="cv-live-peer-frame"+(active?" cv-live-peer-active":"");label.className="cv-live-peer-name";
       frame.style.setProperty("--peer-color",/^#[0-9a-f]{6}$/i.test(peer.color)?peer.color:"#2563eb");frame.append(label);
@@ -76,7 +98,7 @@
         fileRevision=r.fileRevision||0;if(Array.isArray(r.files))root.collabSetFiles?.(r.files);
         if(merged){if(util.key(latest)!==util.key(merged))root.collabApply(merged)}
         else if(!merged){conflict={doc:remote,revision:r.revision};status("การแก้ไขชนกัน · กดแก้ไขงานชนกัน")}
-        presence(r);checkpoint();if(!conflict)savedStatus();schedulePoll();if(changed()&&!recoveryPending&&!conflict)root.collabEdited();return;
+        presence(r);lockSoon();checkpoint();if(!conflict)savedStatus();schedulePoll();if(changed()&&!recoveryPending&&!conflict)root.collabEdited();return;
       }
       if(r.type==="presence"){presence(r);return}
       if(r.type==="changed"){if(liveReady)sync();return}
@@ -89,7 +111,7 @@
     };
     ws.onerror=()=>{};
     ws.onclose=e=>{
-      if(ws!==socket)return;socket=null;liveReady=false;clearRequests();livePeers=[];paintPeers();checkpoint();
+      if(ws!==socket)return;socket=null;liveReady=false;clearRequests();livePeers=[];selfPeer=null;online=1;paintPeers();paintRoster();checkpoint();
       if(stopped)return;if([4401,4410].includes(e.code))return stop("เซสชันหรือลิงก์แก้ไขสิ้นสุดแล้ว");
       status("การเชื่อมต่อขาดหาย · กำลังเชื่อมต่อใหม่");reconnectTimer=setTimeout(connectLive,1200);
     };
@@ -122,7 +144,7 @@
     card.append(node("h2",title),node("p",message));gate.append(card);root.finishProjectOpening?.();return card;
   }
   function stop(message){
-    stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);clearTimeout(lockTimer);clearTimeout(reconnectTimer);clearTimeout(liveSendTimer);clearTimeout(previewTimer);socket?.close();clearRequests();livePeers=[];paintPeers();token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
+    stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);clearTimeout(lockTimer);clearTimeout(reconnectTimer);clearTimeout(liveSendTimer);clearTimeout(previewTimer);socket?.close();clearRequests();livePeers=[];selfPeer=null;roster?.remove();roster=null;paintPeers();token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
     const card=showGate(owner?"ไม่สามารถเปิดโปรเจกต์":"ไม่สามารถเข้าถึงงานร่วมกัน",message);const a=node("a",owner?"กลับรายการโปรเจกต์":"กลับ Mini BI");a.href=owner?"/canvas/project":"/";card.append(a);
   }
   async function api(suffix,body){
@@ -139,7 +161,7 @@
   function expiry(at){clearTimeout(expiryTimer);if(!at)return;const ms=new Date(at).getTime()-Date.now();if(ms<=0)return stop("ลิงก์หมดอายุแล้ว");expiryTimer=setTimeout(()=>expiry(at),Math.min(ms,2147483647))}
   function presence(r){
     online=r.online||1;locked=new Set(r.locked||[]);const n=document.getElementById("cv-collab-online");if(n)n.textContent="● ออนไลน์ "+(r.online||1)+" คน";
-    expiry(r.expiresAt);if(Array.isArray(r.peers)){livePeers=r.peers;paintPeers()}
+    expiry(r.expiresAt);if(stopped)return;if(r.self)selfPeer=r.self;if(Array.isArray(r.peers)){livePeers=r.peers;paintPeers()}paintRoster()
   }
   async function start(password){
     if(opening)return;opening=true;
@@ -165,12 +187,12 @@
       form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await start(input.value);input.value=""}catch(err){input.value="";if(err.status===410)return stop(err.message);message.textContent=err.message}finally{submit.disabled=false}};
     }catch(e){if(e.status===401)return login();stop(e.message)}
   }
-  const activeSelection=()=>editing()||changed()?selected:[];
+  const activeSelection=()=>peerView==="canvas"&&(editing()||changed())?selected:[];
   function lockSoon(){
     clearTimeout(lockTimer);if(stopped||!base)return;
     lockTimer=setTimeout(()=>{if(util.key(activeSelection())!==util.key(lastSelection)||liveMode)sync()},liveMode?30:160);
   }
-  root.collabSelection=ids=>{selected=ids;lockSoon()};
+  root.collabSelection=ids=>{selected=peerView==="canvas"?ids:[];lockSoon()};
   addEventListener("pointerdown",e=>{if(e.target.closest?.("#cvstage,#cvprops")){pointerDown=true;lockSoon()}},true);
   for(const type of ["pointerup","pointercancel","blur"])addEventListener(type,()=>{pointerDown=false;lockSoon()},true);
   root.collabLocked=id=>locked.has(id);
@@ -199,7 +221,7 @@
     try{
       if(!accountOk())return stop("เซสชันเข้าสู่ระบบสิ้นสุด");
       const local=util.clean(current()),dirty=util.key(local)!==util.key(base);
-      const body={clientId,token,revision,fileRevision,selected:activeSelection(),...(liveMode?{focus:selected}:{}),...(deltaEnabled?{deltaVersion:1,...(forceFull?{forceFull:true}:{})}:{})};
+      const body={clientId,token,revision,fileRevision,selected:activeSelection(),...(liveMode?{focus:peerView==="canvas"?selected:[],view:peerView,page:peerPage}:{}),...(deltaEnabled?{deltaVersion:1,...(forceFull?{forceFull:true}:{})}:{})};
       if(dirty&&!conflict&&!recoveryPending&&!pointerDown&&(liveMode||!document.querySelector("[contenteditable=true]"))&&(force||Date.now()>=saveDue)){
         if(deltaEnabled){const patch=delta.diff(base,local);if(delta.hasChanges(patch))body.delta=patch}else body.doc=local;
       }

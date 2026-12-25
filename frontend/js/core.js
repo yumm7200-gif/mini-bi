@@ -235,16 +235,16 @@ function showSuggest(){
   if(!list.length)host.textContent="ยังไม่พบคอลัมน์หมวดหมู่หรือวันที่ที่เหมาะจะแนะนำ";
 }
 const db=new Promise((ok,no)=>{const q=indexedDB.open("mini-bi",2);q.onupgradeneeded=()=>{const d=q.result;for(const n of["files","canvas"])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:"name"})};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-const store=async(mode,fn)=>{if(window.biProjectWorkspace){if(!window.projectFileStore)throw Error("ยังไม่ได้เปิดโปรเจกต์");return window.projectFileStore(mode,fn)}const d=await db;return new Promise((ok,no)=>{const t=d.transaction("files",mode),q=fn(t.objectStore("files"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
+const store=async(mode,fn)=>{if(window.biGuestWorkspace){if(!window.guestProjectFileStore)throw Error("ยังไม่ได้เปิดงานร่วมกัน");return window.guestProjectFileStore(mode,fn)}if(window.biProjectWorkspace){if(!window.projectFileStore)throw Error("ยังไม่ได้เปิดโปรเจกต์");return window.projectFileStore(mode,fn)}const d=await db;return new Promise((ok,no)=>{const t=d.transaction("files",mode),q=fn(t.objectStore("files"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
 const get=async name=>{try{return await store("readonly",o=>o.get(name))}catch{return null}};
 // Report pages are saved datasets (each retains its own visuals, filters and model).
 let reportFileOrder=[],reportFileBusy=false,reportTabsKey="";
-try{const value=window.biProjectWorkspace?[]:JSON.parse(localStorage.getItem("mini-bi-report-tab-order")||"[]");if(Array.isArray(value))reportFileOrder=value.filter(x=>typeof x==="string")}catch{}
+try{const value=(window.biProjectWorkspace||window.biGuestWorkspace)?[]:JSON.parse(localStorage.getItem("mini-bi-report-tab-order")||"[]");if(Array.isArray(value))reportFileOrder=value.filter(x=>typeof x==="string")}catch{}
 function renderReportFileTabs(records){
   const bar=$("report-file-pages"),list=$("report-file-tablist"),add=$("report-add-files");if(!bar||!list||!add)return;
   const names=[...new Set([...(current?[current]:[]),...records.map(f=>f.name)])];
   reportFileOrder=[...reportFileOrder.filter(n=>names.includes(n)),...names.filter(n=>!reportFileOrder.includes(n))];
-  try{if(!window.biProjectWorkspace)localStorage.setItem("mini-bi-report-tab-order",JSON.stringify(reportFileOrder))}catch{}
+  try{if(!window.biProjectWorkspace&&!window.biGuestWorkspace)localStorage.setItem("mini-bi-report-tab-order",JSON.stringify(reportFileOrder))}catch{}
   const key=JSON.stringify([reportFileOrder,current,reportFileBusy]);if(reportTabsKey===key)return;reportTabsKey=key;
   const left=list.scrollLeft,focus=document.activeElement?.dataset?.reportFile;
   list.replaceChildren(...reportFileOrder.map(name=>{
@@ -261,14 +261,14 @@ function renderReportFileTabs(records){
 async function openReportFile(name){
   if(!name||name===current||reportFileBusy)return;
   reportFileBusy=true;renderReportFileTabs(reportFileOrder.map(name=>({name})));
-  try{const file=await get(name);if(!file?.rows?.length)return BIDialog.alert("ไม่พบข้อมูลของไฟล์นี้");$("sheet").hidden=true;await load(file.rows,file.name);if(!window.biProjectWorkspace&&window.getRoute?.()!=="report")window.openView?.("report")}
+  try{const file=await get(name);if(!file?.rows?.length)return BIDialog.alert("ไม่พบข้อมูลของไฟล์นี้");$("sheet").hidden=true;await load(file.rows,file.name);if(!window.biProjectWorkspace&&!window.biGuestWorkspace&&window.getRoute?.()!=="report")window.openView?.("report")}
   finally{reportFileBusy=false;await listRecent()}
 }
 function setupReportFilePages(){
   const add=$("report-add-files"),input=$("report-files-input"),status=$("report-file-status");if(!add||!input)return;
   add.onclick=()=>input.click();
   input.onchange=async()=>{
-    const selected=[...input.files];input.value="";if(!selected.length||reportFileBusy)return;
+    const selected=[...input.files];input.value="";if(window.biGuestWorkspace||!selected.length||reportFileBusy)return;
     reportFileBusy=true;renderReportFileTabs(reportFileOrder.map(name=>({name})));status.textContent="กำลังนำเข้า "+selected.length+" ไฟล์…";
     let first=null;
     try{const result=await cvImportFiles(selected);first=result.added[0]||null;status.textContent="เพิ่ม "+result.added.length+" หน้า Report"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}
@@ -291,10 +291,11 @@ async function save(){
   try{await store("readwrite",o=>o.put(rec));window.projectReportSaved?.(generation);$("saved").textContent="บันทึกแล้ว "+new Date().toLocaleTimeString("th-TH");listRecent();return true}
   catch(e){$("saved").textContent="บันทึกไม่สำเร็จ";window.projectReportFailed?.(e);return false}
 }
-const queueSave=()=>{clearTimeout(timer);const name=current;timer=setTimeout(()=>{if(name===current)save()},window.biProjectWorkspace?10000:400);window.projectReportDirty?.()};
+const queueSave=()=>{if(window.biGuestWorkspace)return;clearTimeout(timer);const name=current;timer=setTimeout(()=>{if(name===current)save()},window.biProjectWorkspace?10000:400);window.projectReportDirty?.()};
 async function load(rows,name,percentColumns){
   const old=await get(name);
-  if(current&&raw.length){clearTimeout(timer);if(!await save()&&window.biProjectWorkspace)throw Error("ยังบันทึกไฟล์เดิมไม่สำเร็จ")}
+  if(window.biGuestWorkspace&&!window.guestProjectAuthorized?.())return;
+  if(current&&raw.length&&!window.biGuestWorkspace){clearTimeout(timer);if(!await save()&&window.biProjectWorkspace)throw Error("ยังบันทึกไฟล์เดิมไม่สำเร็จ")}
   const next=rows.filter(r=>Object.values(r).some(v=>v!==""));
   if(!next.length)return BIDialog.alert("ไม่พบข้อมูลในไฟล์");
   raw=next;model={m:{},c:{},t:{},r:[],h:[],d:[],...old?.model};if(Array.isArray(percentColumns))model.percentColumns=percentColumns;applyCols();
@@ -312,7 +313,7 @@ async function load(rows,name,percentColumns){
   kpi=Array.isArray(old?.kpi)?old.kpi.filter(c=>cols.includes(c)):[];
   selectedChartId=null;reconcileChartConfigs();migrateReportFilters(old,specs);filters={};
   $("app").hidden=false;buildFilters(true);draw();showSuggest();
-  try{if(!window.biProjectWorkspace)localStorage.setItem("mini-bi-last",name)}catch{}
+  try{if(!window.biProjectWorkspace&&!window.biGuestWorkspace)localStorage.setItem("mini-bi-last",name)}catch{}
   const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
   if(window.openView){const shown=window.openView(["report","table","model","dax","tmdl","canvas"].includes(slug)?slug:"report",false);if(window.biLegacyCanvasReturn)await shown;}
   else [...$("tabs").children].find(x=>x.getAttribute("aria-pressed")==="true")?.click();

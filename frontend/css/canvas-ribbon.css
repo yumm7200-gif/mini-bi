@@ -73,8 +73,29 @@
   #cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>button,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>details,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>details>summary,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-color,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-select,#cvribbon .cvpanel:not(.cv-insert-panel) .cvrow>.cv-icon-select>select{height:36px;min-height:36px;max-height:36px;box-sizing:border-box;margin:0;align-items:center}
 }
 
-html.bi-collab:not(.bi-project-owner) #tabs,html.bi-collab #rgroups{display:none!important} 
+html.bi-collab:not(.bi-project-owner):not(.bi-project-guest) #tabs,html.bi-collab #rgroups{display:none!important} 
 html.bi-collab #app{margin-left:0!important}
 html.bi-collab #canvasview{margin-left:0!important;left:0!important}
 #cv-collab-status,#cv-collab-online{display:inline-flex;align-items:center;padding:5px 10px;color:var(--ink);font-size:12px}
 #cv-collab-online{color:var(--accent)}
+
+/* Shared collaboration roster, independent of the selected workspace view. */
+.cv-presence-roster{position:relative;margin-left:auto;margin-right:220px;min-width:0;font-weight:500;color:var(--ink)}
+.cv-presence-roster summary{display:flex;align-items:center;gap:5px;cursor:pointer;list-style:none;white-space:nowrap;font-size:12px;overflow:hidden}
+.cv-presence-roster summary::-webkit-details-marker{display:none}
+.cv-presence-chip{max-width:104px;overflow:hidden;text-overflow:ellipsis;padding:2px 7px;border-radius:12px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--peer-color);color:var(--ink)}
+.cv-presence-list{position:absolute;right:0;top:calc(100% + 8px);width:min(300px,90vw);max-height:55vh;overflow:auto;padding:12px;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 22px #0003;border-radius:8px;display:grid;gap:9px}
+.cv-presence-roster:not([open]) .cv-presence-list{display:none}
+.cv-presence-person{display:flex;align-items:center;gap:9px;min-width:0}
+.cv-presence-dot{width:12px;height:12px;border-radius:50%;background:var(--peer-color);flex:none}
+.cv-presence-person>div{min-width:0;display:grid;overflow-wrap:anywhere}
+.cv-presence-list small{color:var(--mute);font-size:12px}
+#guest-project-panel{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;padding:8px 10px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px}
+#guest-project-panel select{min-width:0;max-width:240px}
+#guest-project-panel small{color:var(--mute)}
+#guest-project-panel[hidden],#guest-project-empty[hidden]{display:none!important}
+#guest-project-empty{padding:24px;color:var(--mute);text-align:center}
+html.bi-project-guest #report-file-pages,html.bi-project-guest #modelview input[type=file]{display:none!important}
+@media(max-width:700px){.cv-presence-chip{display:none}.cv-presence-roster summary{font-size:11px}}
+
+@media(max-width:700px){.cv-presence-roster{margin-right:158px}.cv-presence-roster summary{max-width:94px;overflow:hidden;text-overflow:ellipsis}}
