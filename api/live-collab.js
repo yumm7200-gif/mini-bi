@@ -20,6 +20,8 @@ function chain(room,from){
 function roomUpdate(room,member,b,validate,changedObjects){
   const locked=new Set([...room.members].filter(m=>m!==member&&m.allowed!==false).flatMap(m=>m.selected));
   const ids=new Set(room.doc.pages.flatMap(p=>p.items.map(i=>i.id)));
+  if(["canvas","report","table","model","dax","tmdl"].includes(b.view))member.view=b.view;
+  if(Number.isSafeInteger(b.page)&&b.page>=0&&b.page<room.doc.pages.length)member.page=b.page;
   member.focus=[...new Set(Array.isArray(b.focus)?b.focus.filter(x=>ids.has(x)).slice(0,100):[])];
   member.selected=[...new Set(Array.isArray(b.selected)?b.selected.filter(x=>ids.has(x)&&!locked.has(x)).slice(0,100):[])];
   if(b.delta===undefined)return {};
@@ -40,8 +42,10 @@ function createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMuta
   const send=(m,p)=>{if(m.ws.readyState===1&&m.allowed){if(m.expiresAt&&new Date(m.expiresAt).getTime()<=Date.now()){closeMember(m);return}if(m.ws.bufferedAmount>MAX_BYTES){m.ws.close(1013,"slow");return}m.ws.send(JSON.stringify(p))}};
   const serial=(room,fn)=>{const run=room.queue.then(fn);room.queue=run.catch(()=>{});return run};
   function presence(room,receiver){
-    const peers=[...room.members].filter(m=>m!==receiver&&m.allowed).map(m=>({name:m.name,color:m.color,selected:m.focus,active:m.selected,preview:m.preview||[]}));
-    return {online:room.members.size,locked:peers.flatMap(p=>p.active),peers,expiresAt:receiver.expiresAt};
+    // Only display metadata; never return account IDs, sessions or member scopes.
+    const profile=m=>({name:m.name,color:m.color,owner:m.owner,view:m.view||"canvas",page:Math.min(m.page||0,room.doc.pages.length-1)});
+    const peers=[...room.members].filter(m=>m!==receiver&&m.allowed).map(m=>({...profile(m),selected:m.focus,active:m.selected,preview:m.preview||[]}));
+    return {online:peers.length+1,self:profile(receiver),locked:peers.flatMap(p=>p.active),peers,expiresAt:receiver.expiresAt};
   }
   function broadcastPresence(room){for(const m of room.members)send(m,{type:"presence",...presence(room,m)})}
   function closeMember(m,code=4410,message="access ended"){m.allowed=false;m.ws.close(code,message)}
@@ -108,7 +112,7 @@ function createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMuta
           const r=await getRoom(a);
           await serial(r,async()=>{
             if(ws.readyState!==1||r.closed||blocked.has(r.key)||r.members.size>=MAX_MEMBERS){ws.close(1013,"room busy");return}
-            m.room=r;m.name=String(a.user.username||"ผู้ร่วมงาน").slice(0,80);m.expiresAt=a.expiresAt;m.color=COLORS.find(c=>![...r.members].some(x=>x.color===c))||COLORS[r.members.size%COLORS.length];m.allowed=true;clearTimeout(timeout);r.members.add(m);
+            m.room=r;m.view="canvas";m.page=0;m.name=String(a.user.username||"ผู้ร่วมงาน").slice(0,80);m.expiresAt=a.expiresAt;m.color=COLORS.find(c=>![...r.members].some(x=>x.color===c))||COLORS[r.members.size%COLORS.length];m.allowed=true;clearTimeout(timeout);r.members.add(m);
             send(m,{type:"joined",epoch:r.epoch,doc:r.doc,revision:r.revision,savedRevision:r.savedRevision,...(r.savedRevision!==r.revision?{savedDoc:r.savedDoc}:{}),fileRevision:r.fileRevision,files:r.files,...presence(r,m)});broadcastPresence(r);
           });
         }catch{ws.close(1013,"unable to join")}
@@ -123,7 +127,7 @@ function createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMuta
           broadcastPresence(r);return;
         }
         if(b.type!=="sync"||!Number.isSafeInteger(b.requestId)||!Number.isSafeInteger(b.revision)){ws.close(1008,"invalid request");return}
-        const before=JSON.stringify([m.selected,m.focus,m.preview]),result=roomUpdate(r,m,b,validCollabDoc,changedObjects);
+        const before=JSON.stringify([m.selected,m.focus,m.preview,m.view,m.page]),result=roomUpdate(r,m,b,validCollabDoc,changedObjects);
         m.preview=result.changed?[]:m.preview.filter(p=>m.selected.includes(p.id));
         if(result.reason==="invalid"){send(m,{type:"reply",requestId:b.requestId,error:"ข้อมูลการเปลี่ยนแปลงไม่ถูกต้องหรือใหญ่เกินขนาด"});return}
         if(b.flush===true&&!result.reason){try{await persist(r)}catch(e){failed(r,e);send(m,{type:"reply",requestId:b.requestId,error:"ยังบันทึกไม่ได้"});return}}
@@ -131,7 +135,7 @@ function createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMuta
         if(b.durableFull)response.savedDoc=r.savedDoc;
         if(!result.acceptedDelta){const d=b.forceFull?null:chain(r,b.revision);if(d===null)response.doc=r.doc;else if(d.length)response.deltas=d}
         send(m,response);
-        if(before!==JSON.stringify([m.selected,m.focus,m.preview]))broadcastPresence(r);
+        if(before!==JSON.stringify([m.selected,m.focus,m.preview,m.view,m.page]))broadcastPresence(r);
         if(result.changed)for(const peer of r.members)if(peer!==m)send(peer,{type:"changed",revision:r.revision,savedRevision:r.savedRevision});
       }).catch(()=>ws.close(1011,"room error"));
     });

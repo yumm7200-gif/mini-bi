@@ -2,7 +2,7 @@ const {test}=require("node:test"),assert=require("node:assert/strict"),vm=requir
 const read=p=>fs.readFileSync(p,"utf8"),canvas=read("frontend/js/canvas.js"),views=read("frontend/js/model-dax.js"),workspace=read("frontend/js/project-workspace.js"),css=read("frontend/css/canvas-ribbon.css");
 const projectId="a".repeat(48);
 const tab=label=>({dataset:{mobileLabel:label},setAttribute(k,v){this[k]=v}});
-test("authenticated Canvas owner gets navigation even with zero source files; guest keeps restricted UI",()=>{
+test("authenticated Canvas owner gets navigation even with zero source files; guest gets scoped navigation",()=>{
  const snippet=canvas.slice(canvas.indexOf("window.openCollabCanvas="),canvas.indexOf("window.collabFiles="));
  for(const owner of [true,false])for(const files of [[],[{name:"sales.csv"}]]){
   const nodes=Object.fromEntries(["app","welcome","report","canvasview","tabs","rgroups"].map(k=>[k,{hidden:true}]));
@@ -10,11 +10,12 @@ test("authenticated Canvas owner gets navigation even with zero source files; gu
   const classes=[],window={canvasProjectOwner:owner,mountProjectFiles:()=>{}};
   const context={window,$:k=>nodes[k],document:{documentElement:{classList:{add:k=>classes.push(k)}}},collab:false,current:"",raw:[],specs:[],cvFiles:[],name:"",cv:null,S:null,M:new Set(),normalizeCanvasDoc:d=>d,resetHistory(){},stage:()=>true,ui(){},render(){},sessionStorage:{getItem:()=>null},JSON};
   vm.runInNewContext(snippet,context);window.openCollabCanvas({pages:[{items:[]}]},files);
-  assert.equal(nodes.tabs.hidden,!owner);assert.equal(nodes.app.hidden,false);
+  assert.equal(nodes.tabs.hidden,false);assert.equal(nodes.app.hidden,false);
   assert.equal(classes.includes("bi-project-owner"),owner);
-  if(owner)assert.deepEqual(nodes.tabs.children.map(t=>t["aria-pressed"]),["false","false","true","false","false","false"]);
+  assert.equal(classes.includes("bi-project-guest"),!owner);
+  assert.deepEqual(nodes.tabs.children.map(t=>t["aria-pressed"]),["false","false","true","false","false","false"]);
  }
- assert.match(css,/html\.bi-collab:not\(\.bi-project-owner\) #tabs/);
+ assert.match(css,/html\.bi-collab:not\(\.bi-project-owner\):not\(\.bi-project-guest\) #tabs/);
 });
 function routeContext({owner=false,scoped=false,current="",pathname="/report"}={}){
  const calls=[],nodes={app:{hidden:false},tabs:{children:["Report","Table","Canvas"].map(tab)},report:{},dataview:{},canvasview:{}};

@@ -507,7 +507,7 @@ async function deleteCanvasPage(){
   cv.pages.splice(index,1);go(Math.min(index,cv.pages.length-1));
 }
 function sync(){
-  if(collab)window.collabSelection?.([...M]);
+  if(collab){window.collabSelection?.([...M]);if(!V().hidden)window.collabPresenceLocation?.("canvas",cv.cur)}
   layers();updateArrangeButtons();updatePageDeleteButton();
   if(!selTable)return;
   const previousTable=selTable.value,choices=tableChoices();selTable.replaceChildren(...choices.map(([value,textContent])=>el("option",{value,textContent})));selTable.value=choices.some(x=>x[0]===previousTable)?previousTable:choices.some(x=>x[0]===tableKey(current,""))?tableKey(current,""):(choices[0]?.[0]||"");selBoard.value=boardMode;selTable.title=selTable.selectedOptions[0]?.textContent||"";
@@ -1150,18 +1150,20 @@ window.openCollabCanvas=(doc,files)=>{
   const owner=!!window.canvasProjectOwner;
   document.documentElement.classList.add("bi-collab");
   if(owner){document.documentElement.classList.add("bi-project-owner");try{sessionStorage.setItem("mini-bi-last-owner-canvas",JSON.stringify({id:window.canvasProjectId,user:localStorage.getItem("mbUser")||""}))}catch{}}
-  $("tabs").hidden=!owner;
-  if(owner)for(const tab of $("tabs").children)tab.setAttribute("aria-pressed",String(tab.dataset.mobileLabel==="Canvas"));
-  if(!stage())ui();render();window.mountProjectFiles?.(files);
+  if(!owner)document.documentElement.classList.add("bi-project-guest");
+  $("tabs").hidden=false;
+  for(const tab of $("tabs").children)tab.setAttribute("aria-pressed",String(tab.dataset.mobileLabel==="Canvas"));
+  if(!stage())ui();render();window.mountProjectFiles?.(files);if(!owner)window.mountGuestWorkspace?.(files);
   if(window.canvasProjectOwner)try{const handoff=JSON.parse(sessionStorage.getItem("bi-project-table-handoff")||"null");if(handoff?.id===window.canvasProjectId&&handoff.user===(localStorage.getItem("mbUser")||"")){sessionStorage.removeItem("bi-project-table-handoff");setTimeout(()=>add({t:"chart",w:1140,h:580,spec:handoff.spec}),0)}}catch{}
 };
 window.collabFiles=()=>collab?cvFiles:[];
 window.selectCanvasProjectFile=name=>{if(!collab||!selTable)return;const value=tableKey(name,"");if([...selTable.options].some(o=>o.value===value)){selTable.value=value;selTable.title=name;selTable.dispatchEvent(new Event("change"))}};
-window.collabSetFiles=files=>{if(collab){cvFiles=files;if(stage())render();window.projectCanvasFilesUpdated?.(files)}};
+window.collabSetFiles=files=>{if(collab){cvFiles=files;if(stage())render();window.projectCanvasFilesUpdated?.(files);window.guestWorkspaceFilesUpdated?.(files)}};
+window.collabPage=()=>collab?cv.cur:0;
 window.collabDoc=()=>collab?JSON.parse(JSON.stringify({...cv,cur:0})):null;
 window.collabApply=doc=>{if(!collab)return;const page=cv.cur;cv=normalizeCanvasDoc({...doc,cur:page});const ids=new Set(pg().map(it=>it.id));for(const id of M)if(!ids.has(id))M.delete(id);if(!ids.has(S))S=null;resetHistory();render()};
 window.collabBusy=()=>!!document.querySelector("dialog[open],[contenteditable=true]");
-window.collabClear=()=>{if(!collab)return;cv=blank();cvFiles=[];S=null;M.clear();resetHistory();$("app").hidden=true;for(const d of document.querySelectorAll("dialog[open]"))d.close();stage()?.replaceChildren()};
+window.collabClear=()=>{if(!collab)return;window.clearGuestWorkspace?.();cv=blank();cvFiles=[];S=null;M.clear();resetHistory();$("app").hidden=true;for(const d of document.querySelectorAll("dialog[open]"))d.close();stage()?.replaceChildren()};
 window.showCanvas=async()=>{
   if(collab)return;
   const key=boardKey(),seq=++boardSeq;try{await window.flushCanvas()}catch(e){BIDialog.alert("บันทึก Canvas ในเครื่องไม่สำเร็จ กรุณาลองใหม่");return}const files=await cvFileRecords();const record=name!==key?await cdb("readonly",o=>o.get(key)).catch(()=>null):null;if(seq!==boardSeq)return;
@@ -1169,6 +1171,6 @@ window.showCanvas=async()=>{
   if(!stage())ui();render();if(pending){const spec=pending;pending=null;add({t:"chart",w:1140,h:580,spec})}};
 
 let pending=null;
-window.cvSendTable=spec=>{if(window.biProjectWorkspace)return window.workspaceSendTable?.(spec);pending=spec;openView("canvasview")};
+window.cvSendTable=spec=>{if(window.biGuestWorkspace){if(!sourceFiles().some(f=>f.name===spec.src?.file&&(!spec.src.table||Object.hasOwn(f.model?.t||{},spec.src.table))))return BIDialog.alert("ไม่พบตารางต้นทางในโปรเจกต์ที่แชร์");window.openGuestWorkspaceView?.("canvas");add({t:"chart",w:1140,h:580,spec});return}if(window.biProjectWorkspace)return window.workspaceSendTable?.(spec);pending=spec;openView("canvasview")};
 })();
 

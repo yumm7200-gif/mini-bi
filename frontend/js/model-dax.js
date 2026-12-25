@@ -165,7 +165,7 @@ function tvDelete(c){
 async function showData(){
   const seq=++tv.seq;if(tv.file!==current){tv.file=current;tv.key="0";tv.page=0}
   let all;try{all=await cvSources()}catch(e){if(seq===tv.seq)$("dataview").replaceChildren(el("p",{className:"tv-empty",textContent:"โหลดตารางไม่สำเร็จ: "+e.message}));return}
-  if(seq!==tv.seq)return;
+  if(seq!==tv.seq||window.biGuestWorkspace&&!window.guestProjectAuthorized?.())return;
   renderDataTable(all);
 }
 function renderDataTable(all){
@@ -360,6 +360,7 @@ const setRoute=(slug,label,push=true)=>{
 window.setRoute=setRoute;
 const openView=(id,push=true)=>{
   const v=VIEWS.find(x=>x[0]===id||x[4]===id)||VIEWS[0],idx=VIEWS.indexOf(v);
+  if(window.biGuestWorkspace)return window.openGuestWorkspaceView?.(v[4]);
   // Never replace the isolated owner Canvas with a personal/legacy report.
   if(window.canvasProjectOwner&&location.pathname==="/canvas/project"){if(v[4]!=="canvas")window.openProjectWorkspaceView?.(v[4]);return}
   if(window.biProjectWorkspace&&v[4]==="canvas"){window.openWorkspaceCanvas?.();return}
@@ -370,6 +371,12 @@ const openView=(id,push=true)=>{
   return rendered;
 };
 window.openView=openView;
+window.renderGuestWorkspaceView=slug=>{
+  const v=VIEWS.find(x=>x[4]===slug);if(!v)return;
+  VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",String(i===VIEWS.indexOf(v))));
+  if(slug==="canvas"){dispatchEvent(new Event("resize"));return}
+  if(current)return v[3]();
+};
 $("tabs").append(...VIEWS.map(([id,t,html,,,short],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>openView(id,true)});b.dataset.mobileLabel=short;b.setAttribute("aria-pressed",!i);return b}));
 const onRoute=()=>{if($("app").hidden)return;const slug=getRoute();if(VIEWS.some(v=>v[4]===slug))openView(slug,false)};
 addEventListener("popstate",onRoute);
