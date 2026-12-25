@@ -314,7 +314,7 @@ async function load(rows,name,percentColumns){
   $("app").hidden=false;buildFilters(true);draw();showSuggest();
   try{if(!window.biProjectWorkspace)localStorage.setItem("mini-bi-last",name)}catch{}
   const slug=window.getRoute?window.getRoute():location.hash.replace(/^#/,"").toLowerCase();
-  if(window.openView)window.openView(["report","table","model","dax","tmdl","canvas"].includes(slug)?slug:"report",false);
+  if(window.openView){const shown=window.openView(["report","table","model","dax","tmdl","canvas"].includes(slug)?slug:"report",false);if(window.biLegacyCanvasReturn)await shown;}
   else [...$("tabs").children].find(x=>x.getAttribute("aria-pressed")==="true")?.click();
   listRecent();
 }
@@ -875,8 +875,11 @@ addEventListener("DOMContentLoaded",async()=>{
     const last=localStorage.getItem("mini-bi-last");
     const f=last&&!current?await get(last):null;
     if(f?.rows?.length)await load(f.rows,f.name);
-    else if(!current&&!slug)window.setRoute?.("welcome","หน้าแรก",false);
-  }catch{}
+    else if(window.biLegacyCanvasReturn){
+      $("welcome").hidden=true;$("app").hidden=false;await window.openView?.("canvas",false);
+    }else if(!current&&!slug)window.setRoute?.("welcome","หน้าแรก",false);
+  }catch(e){if(window.biLegacyCanvasReturn){$("app").hidden=true;$("welcome").hidden=false;const card=el("div",{className:"wcard"});card.append(el("h2",{textContent:"เปิด Canvas ไม่สำเร็จ"}),el("p",{textContent:e.message||"กรุณาลองใหม่"}),el("a",{href:"/canvas/project",textContent:"กลับรายการโปรเจกต์"}));$("welcome").replaceChildren(card)}}
+  finally{if(window.biLegacyCanvasReturn){window.finishProjectOpening?.();dispatchEvent(new Event("resize"))}}
 });
 $("export").onclick=()=>{
   const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t)&&isNaN(num(t)))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};

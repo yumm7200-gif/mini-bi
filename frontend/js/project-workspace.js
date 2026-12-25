@@ -109,7 +109,7 @@ function mount(){
  const key="mini-bi-project-files-folded";function fold(on){list.hidden=on;toggle.setAttribute("aria-expanded",String(!on));toggle.querySelector("span").textContent=on?"แสดงไฟล์":"พับไฟล์";try{localStorage.setItem(key,on?"1":"0")}catch{}}
  input=node("input",{type:"file",multiple:true,accept:".csv,.xlsx,.xls",hidden:true});input.onchange=()=>{const f=[...input.files];input.value="";addFiles(f)};
  status=node("span",{className:"pw-status",role:"status"});
- pinButton=btn("ปักหมุด","pin",()=>meta("pin"));header.append(btn("โปรเจกต์ของฉัน","folder",()=>navigate("/report")),caption,btn("เปลี่ยนชื่อ","edit",()=>meta("title")),pinButton,toggle,btn("เพิ่มไฟล์","plus",()=>input.click()),input);
+ pinButton=btn("ปักหมุด","pin",()=>meta("pin"));header.append(btn("โปรเจกต์ของฉัน","folder",()=>navigate(ownerCanvas?"/canvas/project?returnCanvas="+encodeURIComponent(id):"/report")),caption,btn("เปลี่ยนชื่อ","edit",()=>meta("title")),pinButton,toggle,btn("เพิ่มไฟล์","plus",()=>input.click()),input);
  if(ownerCanvas)header.append(btn("Report","folder",()=>navigate("/report?project="+id)),btn("Table","folder",()=>navigate("/table?project="+id)));
  else header.append(btn("บันทึก","save",()=>flush().catch(e=>BIDialog.alert(e.message))),btn("Canvas","folder",window.openWorkspaceCanvas));
  header.append(status);bar.append(header,list);$("app").prepend(bar);

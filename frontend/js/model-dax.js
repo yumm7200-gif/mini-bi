@@ -365,8 +365,9 @@ const openView=(id,push=true)=>{
   if(window.biProjectWorkspace&&v[4]==="canvas"){window.openWorkspaceCanvas?.();return}
   VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",i===idx));
   // Empty projects still have navigation, but no chart/table should save an empty file.
-  if(!window.biProjectWorkspace||current)v[3]();
+  const rendered=!window.biProjectWorkspace||current?v[3]():undefined;
   if(!$("app").hidden)setRoute(v[4],v[5],push);
+  return rendered;
 };
 window.openView=openView;
 $("tabs").append(...VIEWS.map(([id,t,html,,,short],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>openView(id,true)});b.dataset.mobileLabel=short;b.setAttribute("aria-pressed",!i);return b}));

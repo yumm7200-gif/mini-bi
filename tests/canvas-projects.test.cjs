@@ -75,7 +75,7 @@ test("save project modal supports cancel, validation, retry and continuation to 
     nodes.push(n);return n;
   }
   const document={createElement:mockNode,body:mockNode("body"),querySelector:()=>null},window={flushCanvas:async()=>{flushes++}};
-  vm.runInNewContext(read("frontend/js/canvas-projects.js"),{document,window,localStorage:{getItem:()=>"session"},location:{pathname:"/canvas",assign:url=>redirects.push(url)},fetch:async(url,options)=>{requests.push(JSON.parse(options.body));return {ok:!fail,json:async()=>fail?{message:"บันทึกไม่สำเร็จ"}:{id:"a".repeat(48)}}}});
+  vm.runInNewContext(read("frontend/js/canvas-projects.js"),{document,window,localStorage:{getItem:()=>"session"},location:{pathname:"/canvas",search:"",assign:url=>redirects.push(url)},URLSearchParams,fetch:async(url,options)=>{requests.push(JSON.parse(options.body));return {ok:!fail,json:async()=>fail?{message:"บันทึกไม่สำเร็จ"}:{id:"a".repeat(48)}}}});
   const payload={doc:{pages:[{items:[]}]},files:[]};
   const find=pred=>nodes.findLast(pred);
   let result=window.createCanvasProject(payload,"เดิม",{share:true});
