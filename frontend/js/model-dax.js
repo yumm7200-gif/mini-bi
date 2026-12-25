@@ -183,7 +183,8 @@ function renderDataTable(all){
   header.append(left,tvButton("ส่งตารางไปแคนวาส",()=>cvSendTable({type:"rawtable",src:{file:src.file,table:src.table},title:src.label,rows:Math.min(tv.size,25),page:Math.floor(from/25)}),"tv-primary","send"));
   const tabs=el("div",{className:"tvtabs tv-nav"}),prev=tvButton("ตารางก่อน",()=>go(i-1),"","left"),next=tvButton("ตารางถัดไป",()=>go(i+1),"","right"),tablist=el("div",{className:"tv-tablist",role:"group",ariaLabel:"เลือกตาราง"});
   prev.disabled=!i;next.disabled=i===all.length-1;
-  all.forEach((x,k)=>{const b=tvButton(k?x.label:"ข้อมูล (ตารางหลัก)",()=>go(k),"tv-tab");b.setAttribute("aria-pressed",String(k===i));b.title=x.label;tablist.append(b)});tabs.append(prev,tablist,next);
+  all.forEach((x,k)=>{const b=tvButton(k?x.label:"ข้อมูล (ตารางหลัก)",()=>go(k),"tv-tab");b.setAttribute("aria-pressed",String(k===i));b.title=x.label;tablist.append(b)});const fold=tvButton("พับตาราง",()=>{const hidden=!tablist.hidden;tablist.hidden=prev.hidden=next.hidden=hidden;fold.textContent=hidden?"แสดงตาราง":"พับตาราง";fold.setAttribute("aria-expanded",String(!hidden));try{localStorage.setItem("mini-bi-table-fold",hidden?"1":"0")}catch{}},"","left");
+  const folded=localStorage.getItem("mini-bi-table-fold")==="1";tablist.hidden=prev.hidden=next.hidden=folded;fold.textContent=folded?"แสดงตาราง":"พับตาราง";fold.setAttribute("aria-expanded",String(!folded));tabs.append(fold,prev,tablist,next);
   const card=el("section",{className:"tv-card",ariaLabel:"ข้อมูลตาราง"}),bar=el("div",{className:"tvbar tv-toolbar"}),controls=el("div",{className:"tv-controls"}),size=el("select",{ariaLabel:"จำนวนแถวต่อหน้า"});
   size.append(...[25,50,100].map(n=>el("option",{value:n,textContent:n+" แถว"})));size.value=tv.size;size.onchange=()=>{tv.size=+size.value;tv.page=0;rerender()};
   const back=tvButton("",()=>{tv.page--;rerender()},"tv-square","left"),fwd=tvButton("",()=>{tv.page++;rerender()},"tv-square","right");back.setAttribute("aria-label","หน้าก่อนหน้า");fwd.setAttribute("aria-label","หน้าถัดไป");back.disabled=!tv.page;fwd.disabled=tv.page>=pages-1;
@@ -347,7 +348,7 @@ window.getRoute=getRoute;
 const setRoute=(slug,label,push=true)=>{
   try{
     if(usePath){
-      const next=`/${slug}${location.search}`;
+      const query=new URLSearchParams(location.search);if(!window.biProjectWorkspace&&slug==="report"&&!window.biProjectLibrary)query.set("legacy","1");const next=`/${slug}${query.toString()?"?"+query:""}`;
       if(location.pathname+location.search!==next)history[push?"pushState":"replaceState"](null,"",next);
     }else{
       const target="#"+slug;
@@ -357,7 +358,7 @@ const setRoute=(slug,label,push=true)=>{
   }catch{}
 };
 window.setRoute=setRoute;
-const openView=(id,push=true)=>{const v=VIEWS.find(x=>x[0]===id||x[4]===id)||VIEWS[0],idx=VIEWS.indexOf(v);VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",i===idx));v[3]();if(!$("app").hidden)setRoute(v[4],v[5],push)};
+const openView=(id,push=true)=>{if(window.biProjectWorkspace&&(id==="canvas"||id==="canvasview")){window.openWorkspaceCanvas?.();return}const v=VIEWS.find(x=>x[0]===id||x[4]===id)||VIEWS[0],idx=VIEWS.indexOf(v);VIEWS.forEach(x=>$(x[0]).hidden=x[0]!==v[0]);[...$("tabs").children].forEach((x,i)=>x.setAttribute("aria-pressed",i===idx));v[3]();if(!$("app").hidden)setRoute(v[4],v[5],push)};
 window.openView=openView;
 $("tabs").append(...VIEWS.map(([id,t,html,,,short],i)=>{const b=el("button",{title:t,ariaLabel:t,innerHTML:html,onclick:()=>openView(id,true)});b.dataset.mobileLabel=short;b.setAttribute("aria-pressed",!i);return b}));
 const onRoute=()=>{if($("app").hidden)return;const slug=getRoute();if(VIEWS.some(v=>v[4]===slug))openView(slug,false)};

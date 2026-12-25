@@ -4,13 +4,13 @@ const id="a".repeat(48),doc={size:[1280,720],cur:0,pages:[{items:[]}]};
 const tick=()=>new Promise(r=>setImmediate(r));
 
 test("initial route marker precedes Welcome and keeps ordinary import routes unchanged",()=>{
-  for(const [pathname,search,expected] of [["/canvas/project","?id="+id,"editor"],["/canvas/project","","library"],["/canvas/project","?id=","editor"],["/collab","?id="+id,"collab"],["/canvas","",""],["/report","",""]]){
+  for(const [pathname,search,expected] of [["/canvas/project","?id="+id,"editor"],["/canvas/project","","library"],["/canvas/project","?id=","editor"],["/collab","?id="+id,"collab"],["/canvas","",""],["/report","","library"],["/report","?legacy=1",""],["/report","?project="+id,"editor"],["/table","?project="+id,"editor"]]){
     const classes=[],window={},root={dataset:{theme:"light"},classList:{add:c=>classes.push(c)}};
     vm.runInNewContext(bootstrap,{window,location:{pathname,search},document:{documentElement:root},localStorage:{getItem:()=>"dark"},URLSearchParams,setTimeout:()=>1,clearTimeout(){}});
     assert.equal(root.dataset.projectOpening||"",expected);
     assert.equal(root.dataset.theme,"dark");
     assert.equal(window.isCanvasCloudRoute,!!expected);
-    if(expected){assert.deepEqual(classes,["bi-collab"]);window.finishProjectOpening();assert.equal(root.dataset.projectOpening,undefined)}
+    if(expected){assert.deepEqual(classes,window.biProjectWorkspace?[]:["bi-collab"]);window.finishProjectOpening();assert.equal(root.dataset.projectOpening,undefined)}
   }
   assert(html.indexOf('/js/bootstrap.js')<html.indexOf('id="welcome"'));
   assert.match(css,/html\[data-project-opening\] #welcome\{display:none!important\}/);

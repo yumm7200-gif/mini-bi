@@ -1,6 +1,6 @@
 /* ล็อกอินและบันทึกงานขึ้นคลาวด์ */
 (()=>{
-if((location.pathname==="/collab"||location.pathname==="/canvas/project"))return; // isolated, never restore/push personal projects here
+if(window.isCanvasCloudRoute||(location.pathname==="/collab"||location.pathname==="/canvas/project"))return; // isolated, never restore/push personal projects here
 const API="https://mini-bi.onrender.com",LS=localStorage,token=()=>LS.getItem("mbToken");
 const raw=window.fetch.bind(window);
 window.fetch=(u,o={})=>String(u).startsWith(API)&&token()?raw(u,{...o,headers:{...o.headers,Authorization:"Bearer "+token()}}):raw(u,o);
