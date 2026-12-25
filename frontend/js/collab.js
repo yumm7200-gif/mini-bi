@@ -9,6 +9,8 @@
   const session=localStorage.getItem("mbToken"),clientId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
   const gate=document.getElementById("welcome"),app=document.getElementById("app"),node=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
   const delta=root.BICanvasDelta;
+  const SAVE_DELAY=600,ACTIVE_POLL=1500,IDLE_POLL=3000;
+  let queued=false,queuedForce=false,retryAt=0,lockTimer=null,lastSelection=[];
   let debounce=null,activeSync=null,pointerDown=false,syncProblem="",draftProblem=false,recoveredRecord=null,lastSavedAt=0,recoveryPending=false,deltaEnabled=false,forceFull=false,saveDue=0,online=1;
   const recovery=owner?util.recoveryStore(localStorage,localStorage.getItem("mbUser")||"",id,clientId):null;
   let base=null,revision=0,fileRevision=0,token="",selected=[],locked=new Set(),timer=null,expiryTimer=null,busy=false,stopped=false,conflict=null,opening=false;
@@ -45,13 +47,14 @@
     card.append(node("h2",title),node("p",message));gate.append(card);return card;
   }
   function stop(message){
-    stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
+    stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);clearTimeout(lockTimer);token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
     const card=showGate("ไม่สามารถเข้าถึงงานร่วมกัน",message);const a=node("a","กลับ Mini BI");a.href=owner?"/canvas/project":"/";card.append(a);
   }
   async function api(suffix,body){
     if(!accountOk())throw Object.assign(Error("กรุณาเข้าสู่ระบบใหม่"),{status:401});
     const r=await fetch(API+id+suffix,{method:body===undefined?"GET":"POST",cache:"no-store",referrerPolicy:"no-referrer",headers:{"Authorization":"Bearer "+session,...(body===undefined?{}:{"Content-Type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body)}),data=await r.json().catch(()=>({}));
     if(!accountOk())throw Object.assign(Error("บัญชีเปลี่ยน"),{status:401});
+    if(r.status===429)retryAt=Date.now()+Math.max(5000,(Number(r.headers?.get("Retry-After"))||0)*1000);
     if(!r.ok)throw Object.assign(Error(data.message||"เชื่อมต่อไม่สำเร็จ"),{status:r.status,data});return data;
   }
   function login(){
@@ -86,14 +89,20 @@
       form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await start(input.value);input.value=""}catch(err){input.value="";if(err.status===410)return stop(err.message);message.textContent=err.message}finally{submit.disabled=false}};
     }catch(e){if(e.status===401)return login();stop(e.message)}
   }
-  root.collabSelection=ids=>{selected=ids};
-  addEventListener("pointerdown",e=>{if(e.target.closest?.("#cvstage"))pointerDown=true},true);
-  for(const type of ["pointerup","pointercancel","blur"])addEventListener(type,()=>{pointerDown=false},true);
+  const activeSelection=()=>editing()||changed()?selected:[];
+  function lockSoon(){
+    clearTimeout(lockTimer);if(stopped||!base)return;
+    lockTimer=setTimeout(()=>{if(util.key(activeSelection())!==util.key(lastSelection))sync()},160);
+  }
+  root.collabSelection=ids=>{selected=ids;lockSoon()};
+  addEventListener("pointerdown",e=>{if(e.target.closest?.("#cvstage,#cvprops")){pointerDown=true;lockSoon()}},true);
+  for(const type of ["pointerup","pointercancel","blur"])addEventListener(type,()=>{pointerDown=false;lockSoon()},true);
   root.collabLocked=id=>locked.has(id);
-  root.collabEdited=()=>{checkpoint();if(!changed())return;status(draftProblem?"กำลังบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":"กำลังรอบันทึกบนคลาวด์…");saveDue=Date.now()+3000;clearTimeout(debounce);debounce=setTimeout(()=>sync(),3000)};
+  root.collabEdited=()=>{checkpoint();if(!changed())return;status(draftProblem?"กำลังบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":"กำลังรอบันทึกบนคลาวด์…");saveDue=Date.now()+SAVE_DELAY;clearTimeout(debounce);debounce=setTimeout(()=>sync(),SAVE_DELAY)};
   function schedulePoll(){
     clearTimeout(timer);if(stopped)return;
-    timer=setTimeout(async()=>{try{await sync()}finally{schedulePoll()}},online>1?2500:12000);
+    const delay=document.hidden?8000:(!owner||online>1?ACTIVE_POLL:IDLE_POLL);
+    timer=setTimeout(async()=>{try{await sync()}finally{schedulePoll()}},Math.max(delay,retryAt-Date.now()));
   }
   function receivedDoc(r){
     if(r.doc){forceFull=false;return util.clean(r.doc)}
@@ -104,19 +113,23 @@
       if(rev!==r.revision)throw Error("Incomplete delta");forceFull=false;return util.clean(doc);
     }catch{forceFull=true;throw Error("รอข้อมูลฉบับเต็มเพื่อซิงก์ใหม่")}
   }
-  function sync(force=false){return activeSync||=(syncNow(force).finally(()=>activeSync=null))}
+  function sync(force=false){
+    if(stopped||Date.now()<retryAt)return Promise.resolve();
+    if(activeSync){queued=true;queuedForce||=force;return activeSync}
+    return activeSync=syncNow(force).finally(()=>{activeSync=null;if(queued&&!stopped){const nextForce=queuedForce;queued=queuedForce=false;setTimeout(()=>sync(nextForce),0)}});
+  }
   async function syncNow(force=false){
     if(busy||stopped||!base)return;busy=true;syncProblem="";
     try{
       if(!accountOk())return stop("เซสชันเข้าสู่ระบบสิ้นสุด");
       const local=util.clean(current()),dirty=util.key(local)!==util.key(base);
-      const body={clientId,token,revision,fileRevision,selected,...(deltaEnabled?{deltaVersion:1,...(forceFull?{forceFull:true}:{})}:{})};
+      const body={clientId,token,revision,fileRevision,selected:activeSelection(),...(deltaEnabled?{deltaVersion:1,...(forceFull?{forceFull:true}:{})}:{})};
       if(dirty&&!conflict&&!recoveryPending&&!pointerDown&&!document.querySelector("[contenteditable=true]")&&(force||Date.now()>=saveDue)){
         if(deltaEnabled){const patch=delta.diff(base,local);if(delta.hasChanges(patch))body.delta=patch}else body.doc=local;
       }
       const sent=body.delta!==undefined||body.doc!==undefined;
-      let r;try{r=await api("/sync",body)}catch(e){
-        if(e.status!==409)throw e;r=e.data;syncProblem=e.message;presence(r);applyFiles(r);
+      let r;try{r=await api("/sync",body);lastSelection=body.selected}catch(e){
+        if(e.status!==409)throw e;r=e.data;lastSelection=body.selected;syncProblem=e.message;presence(r);applyFiles(r);
         if(r.reason==="locked"){status("วัตถุกำลังถูกแก้ไขโดยสมาชิกอื่น · รอบันทึก");return}
         const remote=receivedDoc(r);if(!remote)throw Error("ไม่ได้รับข้อมูลล่าสุด");const latest=util.clean(current()),merged=util.merge(base,latest,remote);
         if(merged&&!editing()){base=remote;revision=r.revision;root.collabApply(merged);checkpoint();status("รวมการเปลี่ยนแปลงแล้ว · รอบันทึก");clearTimeout(debounce);debounce=setTimeout(()=>sync(),Math.max(200,saveDue-Date.now()));return}
@@ -128,7 +141,15 @@
       if(conflict){const remote=receivedDoc(r);if(remote)conflict={doc:remote,revision:r.revision};return}
       if(body.delta!==undefined&&!r.acceptedDelta){if(r.deltaVersion!==1){deltaEnabled=false;status("กำลังปรับการเชื่อมต่อเพื่อบันทึกใหม่");clearTimeout(debounce);debounce=setTimeout(()=>sync(),250);return}throw Error("เซิร์ฟเวอร์ยังไม่ยืนยันการบันทึก")}
       if(sent){base=local;revision=r.revision;lastSavedAt=Date.now();if(recoveredRecord){try{recovery?.removeIfUnchanged(recoveredRecord);recoveredRecord=null}catch{}}savedStatus()}
-      else if(r.doc||r.deltas){const remote=receivedDoc(r);if(!editing()&&!changed()){base=remote;revision=r.revision;root.collabApply(base);lastSavedAt=Date.now();savedStatus()}else status("มีงานใหม่ · คลิกพื้นที่ว่างเพื่ออัปเดต")}
+      else if(r.doc||r.deltas){
+        const remote=receivedDoc(r);
+        if(!editing()&&!recoveryPending){
+          const latest=util.clean(current()),merged=util.merge(base,latest,remote);
+          if(!merged){conflict={doc:remote,revision:r.revision};status("การแก้ไขชนกัน · กดแก้ไขงานชนกัน");return}
+          base=remote;revision=r.revision;root.collabApply(merged);lastSavedAt=Date.now();savedStatus();
+          if(changed()){clearTimeout(debounce);debounce=setTimeout(()=>sync(),Math.max(0,saveDue-Date.now()))}
+        }else status("มีงานใหม่ · รอจนแก้ไขเสร็จเพื่ออัปเดต");
+      }
       else if(dirty)status("รอบันทึก…"+(draftProblem?" · พื้นที่กู้คืนไม่เพียงพอ":""));else savedStatus();
     }catch(e){syncProblem=e.message;if([401,404,410].includes(e.status))stop(e.message);else{checkpoint();status("บันทึกคลาวด์ยังไม่สำเร็จ · "+e.message+(recovery&&!draftProblem&&changed()?" · มีฉบับกู้คืนในเครื่อง":""))}}finally{busy=false}
   }
@@ -142,7 +163,7 @@
     try{
       await root.flushProjectCollab();
       // Revalidate currently active access on the backend at download time.
-      const r=await api("/sync",{clientId,token,revision,fileRevision,selected,download:true});if(!r.download)throw Error("ดาวน์โหลดไม่ได้");
+      const r=await api("/sync",{clientId,token,revision,fileRevision,selected:activeSelection(),download:true});if(!r.download)throw Error("ดาวน์โหลดไม่ได้");
       const href=URL.createObjectURL(new Blob([JSON.stringify(r.download)],{type:"application/json"})),a=node("a");a.href=href;a.download=(r.download.title||"mini-bi").replace(/[\\/:*?"<>|]/g,"_")+".minibi";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
     }catch(e){if([401,410].includes(e.status))stop(e.message);else alert(e.message)}
   };
@@ -165,7 +186,7 @@
   root.leaveCollab=async()=>{try{await root.flushProjectCollab()}catch{}if(changed()&&!confirm("ยังมีงานที่ไม่ได้บันทึก ต้องการออกหรือไม่?"))return;stopped=true;location.assign(owner?"/canvas/project":"/")};
   addEventListener("beforeunload",e=>{if(!stopped&&changed()){checkpoint();e.preventDefault();e.returnValue=""}});
   addEventListener("storage",e=>{if(e.key==="mbToken"&&!accountOk())stop("บัญชีเปลี่ยนหรือออกจากระบบ")});
-  document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();sync()});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();schedulePoll();sync()});
   addEventListener("pagehide",checkpoint);addEventListener("online",()=>sync());
   init();
 })(typeof window!=="undefined"?window:globalThis,function(){

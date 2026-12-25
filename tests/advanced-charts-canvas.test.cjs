@@ -47,3 +47,18 @@ test("all new render paths and controls loaded, notes excluded from shared snaps
  for(const f of ["frontend/js/core.js","frontend/js/canvas.js","frontend/js/share-view.js"])assert(files[f].includes("BIAdvanced.draw"));
  assert(files["frontend/js/canvas.js"].includes("masterItems(cv.master,cv.size)"));assert(files["frontend/js/canvas.js"].includes("page.notes=notes.value"));assert(!/const fields=\[[^\]]*"notes"/.test(files["frontend/js/canvas.js"]));
 });
+
+test("custom Canvas color affects actual series/slices; default palettes remain compatible",()=>{
+ const vm=require("node:vm"),src=fs.readFileSync("frontend/js/canvas.js","utf8"),code=src.slice(src.indexOf("function mkChart("),src.indexOf("/* กราฟบนกระดาษ"));
+ const PAL=["#118dff","#1261a0","#e66c37"],data=[{name:"A",data:[10,20]},{name:"B",data:[20,30]}];
+ const env={sourceContext:()=>({cols:["category","value"],model:{}}),cols:[],model:{},data:()=>[],displayData:()=>({labels:["Jan","Feb"],sets:data,actual:data,mode:"actual"}),HB:[],ST:[],PAL,BIAdvanced:A,Chart:class{constructor(c,config){this.config=config}},refLines:()=>[],canvasChartScales:()=>({}),percentTooltip:()=>({})};
+ vm.runInNewContext(code,env);
+ const draw=(type,hex)=>env.mkChart({dataset:{}},{type,x:"category",y:"value",agg:"sum",hex},{}).config.data.datasets;
+ assert.equal(draw("bar","#ff00aa")[0].backgroundColor,"#ff00aa");
+ assert.notEqual(draw("bar","#ff00aa")[1].backgroundColor,draw("bar","#00ff00")[1].backgroundColor);
+ assert.equal(draw("pie","#ff00aa")[0].backgroundColor[0],"#ff00aa");
+ assert.deepEqual(Array.from(draw("pie")[0].backgroundColor),PAL.slice(0,2));
+ assert.equal(A.paletteColor(PAL,0,"#BADBAD"),"#badbad");assert.equal(A.paletteColor(PAL,1),PAL[1]);
+ global.Chart=env.Chart;const plot={labels:["A","B"],sets:[{name:null,data:[10,20]}],actual:[{name:null,data:[10,20]}],mode:"actual"};
+ assert.equal(A.draw({dataset:{}},{type:"funnel"},plot,{metric:"value",paletteAccent:"#ff00aa"}).config.data.datasets[0].backgroundColor[0],"#ff00aa");delete global.Chart;
+});

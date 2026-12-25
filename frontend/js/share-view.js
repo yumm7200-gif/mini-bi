@@ -136,12 +136,12 @@ function renderChart(d,item){
   const p=filteredPlot(item),type=horizontal(c.type)||stacked(c.type)||c.type==="bar"?"bar":c.type==="area"?"line":c.type,pie=isPie(c.type),soft=["area","radar"].includes(c.type),accent=color(c.color,"#118dff");
   if(!p.labels.length)return host.textContent="ไม่พบข้อมูล";
   if(typeof BIAdvanced!=="undefined"&&BIAdvanced.has(c.type)){
-    const cv=el("canvas");host.append(cv);try{const chart=BIAdvanced.draw(cv,{type:c.type},p,{metric:c.metric,axis:c.axis,ratio:c.ratio,accent,onPoint:i=>chooseFilter(item.id,p.indices[i],true)});if(chart)charts.push(chart)}catch(e){host.textContent="วาดกราฟไม่ได้"}return;
+    const cv=el("canvas");host.append(cv);try{const chart=BIAdvanced.draw(cv,{type:c.type},p,{metric:c.metric,axis:c.axis,ratio:c.ratio,accent,paletteAccent:c.paletteAccent,onPoint:i=>chooseFilter(item.id,p.indices[i],true)});if(chart)charts.push(chart)}catch(e){host.textContent="วาดกราฟไม่ได้"}return;
   }
   if(!["bar","line","pie","doughnut","radar","polarArea"].includes(type))return host.textContent="ไม่รองรับกราฟชนิดนี้";
   if(pie&&p.sets.some(g=>g.data.some(v=>v<0)))return host.textContent="กราฟวงกลมไม่รองรับค่าติดลบ";
   const cv=el("canvas");host.append(cv);
-  const dataset=p.sets.map((g,k)=>{const col=g.name===null?accent:palette[k%palette.length];return {label:g.name===null?c.metric:text(g.name)||"(ว่าง)",data:g.data,backgroundColor:pie?p.indices.map(i=>palette[i%palette.length]):soft?col+"55":col,borderColor:pie?"#fff":col,fill:soft,tension:.3}});
+  const dataset=p.sets.map((g,k)=>{const col=g.name===null?accent:(typeof BIAdvanced!=="undefined"?BIAdvanced.paletteColor(palette,k,c.paletteAccent):palette[k%palette.length]);return {label:g.name===null?c.metric:text(g.name)||"(ว่าง)",data:g.data,backgroundColor:pie?p.indices.map(i=>typeof BIAdvanced!=="undefined"?BIAdvanced.paletteColor(palette,i,c.paletteAccent):palette[i%palette.length]):soft?col+"55":col,borderColor:pie?"#fff":col,fill:soft,tension:.3}});
   for(const r of c.refs||[]){if(!dataset.length||r.type!=="line")continue;const nums=p.sets[0].data.filter(Number.isFinite),v=text(r.label).startsWith("ค่าเฉลี่ย")?(nums.length?nums.reduce((a,b)=>a+b,0)/nums.length:null):r.data?.[0];dataset.push({type:"line",label:text(r.label),data:p.labels.map(()=>v),borderColor:color(r.borderColor,"#d64550"),borderDash:[6,4],borderWidth:2,pointRadius:0,fill:false,order:-1})}
   const scales={};if(!["pie","doughnut"].includes(c.type))for(const axis of ["radar","polarArea"].includes(c.type)?["r"]:["x","y"]){
     scales[axis]={ticks:{color:"#252423",font:{weight:"500"},backdropColor:"transparent"},grid:{color:"#cbd5e1"},border:{color:"#94a3b8"},stacked:stacked(c.type)};if(axis==="r")Object.assign(scales[axis],{pointLabels:{color:"#252423"},angleLines:{color:"#cbd5e1"}});
