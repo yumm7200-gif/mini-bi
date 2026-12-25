@@ -195,6 +195,7 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 #dataview .tv-data-table td.tv-numeric{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 #dataview .tv-data-table tbody tr:hover td{background:var(--tv-hover)}
 #dataview .tv-data-table tbody tr:last-child td{border-bottom:0}
+#dataview .tv-data-table th.tv-rowno,#dataview .tv-data-table td.tv-rowno{width:1%;min-width:0;text-align:center;white-space:nowrap;color:var(--tv-muted);font-size:12px;font-variant-numeric:tabular-nums;border-right:1px solid var(--tv-line)}
 #dataview .tv-footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:11px 16px;border-top:1px solid var(--tv-line);background:var(--tv-bg);color:var(--tv-muted);font-size:11px}
 #dataview .tv-dialog{border:1px solid var(--tv-line);border-radius:12px;width:min(400px,calc(100vw - 32px));padding:24px;background:var(--tv-card);color:var(--tv-text);box-shadow:0 6px 20px #0002}
 #dataview .tv-dialog::backdrop{background:#0f172a66}
