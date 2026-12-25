@@ -14,15 +14,39 @@ async function request(suffix="",body){
 const editor=id=>path+"?id="+encodeURIComponent(id);
 const blank=()=>({size:[1280,720],bg:"#ffffff",cur:0,pages:[{items:[]}]});
 let busy=false;
-async function create(payload,suggested,ask=true){
-  if(busy)return;
-  const title=ask?prompt("ตั้งชื่อโปรเจกต์งานนำเสนอ",suggested||"งานนำเสนอใหม่"):suggested;
-  if(!title?.trim())return;
+async function create(payload,suggested,{share=false,beforeSave}={}){
+  if(busy)return false;
   busy=true;
-  try{const p=await request("",{title:title.trim(),doc:payload.doc,files:payload.files||[]});if(!idPattern.test(p.id))throw Error("ไม่พบรหัสโปรเจกต์");location.assign(editor(p.id))}
-  catch(e){alert(e.message)}finally{busy=false}
+  return new Promise(resolve=>{
+    const dialog=node("dialog",{className:"share-dialog cp-save-dialog"});
+    dialog.setAttribute("aria-labelledby","cp-save-heading");
+    const heading=node("h2",{id:"cp-save-heading",textContent:share?"บันทึกเพื่อแก้ไขร่วมกัน":"บันทึกโปรเจกต์งานนำเสนอ"});
+    const input=node("input",{id:"cp-project-title",type:"text",value:suggested||"งานนำเสนอใหม่",required:true,maxLength:160,autocomplete:"off"});
+    const status=node("p",{className:"cp-dialog-status",role:"status",ariaLive:"polite"});
+    const form=node("form"),cancel=node("button",{type:"button",textContent:"ยกเลิก",onclick:()=>dialog.close()}),save=node("button",{type:"submit",className:"cp-primary share-primary",textContent:share?"บันทึกและเปิดการแชร์":"บันทึกโปรเจกต์"});
+    let saved=false;
+    const close=node("button",{type:"button",className:"share-close",textContent:"×",ariaLabel:"ปิดหน้าต่าง",onclick:()=>dialog.close()});
+    form.append(node("label",{htmlFor:input.id,textContent:"ชื่อโปรเจกต์"},input),status,node("div",{className:"cp-dialog-actions"},cancel,save));
+    dialog.append(node("header",{},heading,close),node("p",{className:"share-caption",textContent:share?"บันทึกงานนี้เป็นโปรเจกต์ก่อน เพื่อให้เจ้าของและผู้ร่วมงานแก้ไขงานเดียวกันได้ งานเดิมจะไม่ถูกลบ":"ตั้งชื่อเพื่อเก็บงานและกลับมาแก้ไขต่อได้"}),form);
+    dialog.addEventListener("keydown",e=>e.stopPropagation());
+    dialog.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault()});
+    dialog.addEventListener("close",()=>{busy=false;dialog.remove();resolve(saved)},{once:true});
+    form.onsubmit=async e=>{
+      e.preventDefault();if(save.disabled)return;
+      const title=input.value.trim();
+      if(!title||title.length>160){status.textContent="กรุณากรอกชื่อโปรเจกต์ไม่เกิน 160 ตัวอักษร";input.focus();return}
+      save.disabled=cancel.disabled=close.disabled=input.disabled=true;status.textContent="กำลังบันทึกโปรเจกต์…";
+      try{
+        await beforeSave?.();
+        const p=await request("",{title,doc:payload.doc,files:payload.files||[]});
+        if(!idPattern.test(p.id))throw Error("ไม่พบรหัสโปรเจกต์");
+        saved=true;location.assign(editor(p.id)+(share?"&share=edit":""));dialog.close();
+      }catch(e){saved=false;status.textContent=e.message||"บันทึกไม่สำเร็จ กรุณาลองใหม่";save.disabled=cancel.disabled=close.disabled=input.disabled=false}
+    };
+    document.body.append(dialog);dialog.showModal();input.focus();input.select();
+  });
 }
-window.createCanvasProject=async(payload,title)=>{await window.flushCanvas?.();return create(payload,title)};
+window.createCanvasProject=(payload,title,options={})=>create(payload,title,{...options,beforeSave:()=>window.flushCanvas?.()});
 window.openProjectLibrary=async()=>{try{await window.flushCanvas?.();location.assign(path)}catch(e){alert(e.message)}};
 window.importCanvasProjectFile=async file=>{
   if(!file)return;

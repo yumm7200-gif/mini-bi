@@ -42,6 +42,10 @@
     if(opening)return;opening=true;
     try{
       const r=await api("/open",{clientId,password});token=r.token;revision=r.revision;fileRevision=r.fileRevision||0;base=util.clean(r.doc);root.canvasProjectTitle=r.title||"งานนำเสนอ";root.openCollabCanvas(base,r.files);document.title="Mini BI — "+(r.title||"งานร่วมกัน");presence(r);status("บันทึกบนคลาวด์แล้ว");timer=setInterval(sync,2500);
+      if(owner&&new URLSearchParams(location.search).get("share")==="edit"){
+        const next=new URL(location.href);next.searchParams.delete("share");history.replaceState(null,"",next.pathname+next.search+next.hash);
+        root.openProjectPresentationShare?.("edit");
+      }
     }finally{opening=false}
   }
   async function init(){

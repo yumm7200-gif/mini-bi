@@ -40,3 +40,16 @@ html[data-theme="dark"] .cp-library{--cp-primary:#2c5ed8;--cp-hover:#386be5;--cp
 .cp-preview svg{width:42px;height:42px}.cp-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}.cp-card small{color:var(--mute)}
 @media(max-width:700px){html.bi-collab #welcome:has(.cp-library){padding:0 16px 28px}.cp-library .cp-head{gap:16px;margin-bottom:24px}.cp-library .cp-actions{gap:8px}.cp-toolbar{align-items:stretch;gap:12px}.cp-search{width:100%}.cp-sort-group{width:100%;justify-content:space-between;gap:8px}.cp-sort{flex:1;max-width:224px}.cp-library .cp-empty{margin-top:30px;padding:25px 18px;min-height:0}.cp-illustration{width:104px;height:96px}.cp-library .cp-empty-actions{gap:8px}.cp-library .cp-actions .cp-button{flex:1}}
 @media(max-width:390px){.cp-library .cp-actions{width:100%}.cp-library .cp-actions .cp-button{font-size:12px;padding:7px 8px}.cp-library .cp-empty-actions .cp-button{font-size:13px}}
+
+/* Project creation uses a themed, accessible dialog rather than native prompts. */
+.cp-save-dialog{width:min(470px,calc(100vw - 28px));box-sizing:border-box}
+.cp-save-dialog header h2{font-size:20px;line-height:1.4}
+.cp-save-dialog .share-caption{margin:12px 0 20px}
+.cp-save-dialog form{gap:14px}
+.cp-save-dialog .cp-dialog-status{color:var(--ink);min-height:1.3em;font-size:13px;line-height:1.5;overflow-wrap:anywhere;margin:0}
+.cp-save-dialog .cp-dialog-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
+.cp-save-dialog .cp-dialog-actions button{min-height:40px;min-width:90px}
+.cp-save-dialog button:not(.share-primary){background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.cp-save-dialog button:disabled{opacity:.65;cursor:wait}
+.cp-save-dialog input:focus-visible,.cp-save-dialog button:focus-visible{outline:2px solid var(--color-brand,#136bc0);outline-offset:2px}
+@media(max-width:440px){.cp-save-dialog{padding:16px}.cp-save-dialog .cp-dialog-actions button{flex:1}}

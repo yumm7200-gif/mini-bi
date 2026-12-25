@@ -1003,7 +1003,7 @@ function ui(){
     controls.append(ribbonButton("folder",window.canvasProjectOwner?"โปรเจกต์ของฉัน":"ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("strong",{textContent:window.canvasProjectTitle||"งานร่วมกัน"}),ribbonButton("download","ดาวน์โหลด",()=>window.downloadCollab?.()));
     if(window.canvasProjectOwner){
       batch.onchange=()=>{const files=[...batch.files];batch.value="";if(files.length)window.importProjectData?.(files)};
-      controls.append(ribbonButton("page","นำเข้าข้อมูล",()=>batch.click()),batch,ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:window.canvasProjectTitle,build:buildPresentationSnapshot,buildCollab:buildCollabPayload,projectId:window.canvasProjectId,beforeShare:window.flushProjectCollab})));
+      controls.append(ribbonButton("page","นำเข้าข้อมูล",()=>batch.click()),batch,ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openProjectPresentationShare?.()));
     }
     controls.append(el("span",{id:"cv-collab-status",role:"status"}),el("span",{id:"cv-collab-online"}),ribbonButton("page","แก้ไขงานชนกัน",()=>window.resolveCollab?.()));
   }else controls.append(ribbonButton("folder","โปรเจกต์ของฉัน",()=>window.openProjectLibrary?.()),ribbonButton("page","บันทึกเป็นโปรเจกต์",()=>window.createCanvasProject?.(buildCollabPayload(),boardMode==="shared"?"แดชบอร์ดรวม":current)),ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload})),el("span",{id:"cv-import-status",role:"status"}),batch);
@@ -1120,6 +1120,7 @@ function buildCollabPayload(){
   const files=sourceFiles().filter(f=>names.has(f.name)).map(f=>({name:f.name,rows:f.rows,model:f.model,specs:f.specs,filterScope:f.filterScope,search:f.search,dedupe:f.dedupe,filters:f.filters}));
   return {doc,files:JSON.parse(JSON.stringify(files))};
 }
+window.openProjectPresentationShare=initialMode=>{if(window.canvasProjectOwner)window.openPresentationShare({title:window.canvasProjectTitle,build:buildPresentationSnapshot,buildCollab:buildCollabPayload,projectId:window.canvasProjectId,beforeShare:window.flushProjectCollab,initialMode})};
 window.openCollabCanvas=(doc,files)=>{
   collab=true;current="";raw=[];specs=[];cvFiles=files;name="collab";cv=normalizeCanvasDoc(doc);S=null;M.clear();resetHistory();
   $("welcome").hidden=true;$("app").hidden=false;$("report").hidden=true;$("canvasview").hidden=false;$("tabs").hidden=true;$("rgroups").hidden=true;

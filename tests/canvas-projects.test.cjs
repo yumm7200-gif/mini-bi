@@ -65,3 +65,32 @@ test("project library shows empty state only after successful loading, and sorts
   search.value="beta";search.oninput();assert.deepEqual(names(),["Beta"]);
   search.value="missing";search.oninput();assert.equal(grid.children.length,0);assert.equal(page.empty.hidden,true);assert.match(page.status.textContent,/ไม่พบ/);
 });
+
+test("save project modal supports cancel, validation, retry and continuation to edit sharing",async()=>{
+  const vm=require("node:vm"),requests=[],redirects=[],nodes=[];
+  let fail=true,flushes=0;
+  function mockNode(tag){
+    const listeners={};
+    const n={tag,children:[],value:"",disabled:false,open:false,append(...children){this.children.push(...children)},setAttribute(){},focus(){},select(){},showModal(){this.open=true},close(){this.open=false;listeners.close?.()},remove(){this.removed=true},addEventListener(type,fn){listeners[type]=fn}};
+    nodes.push(n);return n;
+  }
+  const document={createElement:mockNode,body:mockNode("body"),querySelector:()=>null},window={flushCanvas:async()=>{flushes++}};
+  vm.runInNewContext(read("frontend/js/canvas-projects.js"),{document,window,localStorage:{getItem:()=>"session"},location:{pathname:"/canvas",assign:url=>redirects.push(url)},fetch:async(url,options)=>{requests.push(JSON.parse(options.body));return {ok:!fail,json:async()=>fail?{message:"บันทึกไม่สำเร็จ"}:{id:"a".repeat(48)}}}});
+  const payload={doc:{pages:[{items:[]}]},files:[]};
+  const find=pred=>nodes.findLast(pred);
+  let result=window.createCanvasProject(payload,"เดิม",{share:true});
+  assert.equal(find(n=>n.tag==="dialog").open,true);
+  assert.equal(await window.createCanvasProject(payload,"อีกงาน"),false);
+  find(n=>n.textContent==="ยกเลิก").onclick();
+  assert.equal(await result,false);assert.equal(requests.length,0);assert.equal(flushes,0);
+  result=window.createCanvasProject(payload,"เดิม",{share:true});
+  const input=find(n=>n.id==="cp-project-title"),form=find(n=>n.tag==="form"),status=find(n=>n.role==="status"),dialog=find(n=>n.tag==="dialog");
+  const submit=()=>form.onsubmit({preventDefault(){}});
+  input.value="   ";await submit();assert.equal(requests.length,0);assert.match(status.textContent,/กรุณากรอกชื่อ/);
+  input.value="  งานร่วมกัน  ";await submit();assert.equal(dialog.open,true);assert.equal(input.disabled,false);assert.equal(status.textContent,"บันทึกไม่สำเร็จ");assert.equal(redirects.length,0);
+  fail=false;await submit();assert.equal(await result,true);assert.equal(dialog.open,false);assert.equal(requests[1].title,"งานร่วมกัน");assert.deepEqual(requests[1].doc,payload.doc);assert.equal(flushes,2);
+  assert.deepEqual(redirects,["/canvas/project?id="+"a".repeat(48)+"&share=edit"]);
+  assert(!read("frontend/js/share.js").includes('confirm("ต้องบันทึก Canvas'));
+  assert(read("frontend/js/share.js").includes('{share:true}'));
+  assert(read("frontend/js/collab.js").includes('root.openProjectPresentationShare?.("edit")'));
+});
