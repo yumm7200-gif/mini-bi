@@ -42,7 +42,12 @@ function createApp(pool, env = process.env, appDb = null) {
     next();
   });
 
-  if (appDb) require("./auth")(app, appDb);
+  if (appDb) {
+    // HTTP endpoints remain available if the WebSocket transport is disabled.
+    const live=env.API_KEY?null:require("./shares").makeLiveCollab(appDb);
+    app.locals.liveCollab=live;
+    require("./auth")(app,appDb,live);
+  }
 
   app.get("/api/health", (_req, res) => res.json({ ok: true, env: env.APP_ENV || "dev" }));
 
@@ -105,6 +110,11 @@ if (require.main === module) {
   const pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000 });
   const port = process.env.PORT || 3000;
   const appDb = process.env.DATABASE_URL_APP ? new Pool({ connectionString: process.env.DATABASE_URL_APP, max: 3 }) : null;
-  createApp(pool, process.env, appDb).listen(port, () => console.log(`Mini BI API [${process.env.APP_ENV || "dev"}] :${port}`));
+  const app=createApp(pool,process.env,appDb),server=app.listen(port,()=>console.log(`Mini BI API [${process.env.APP_ENV || "dev"}] :${port}`));
+  const live=app.locals.liveCollab;
+  if(live){
+    live.attach(server,(process.env.CORS_ORIGINS||"").split(",").map(v=>v.trim()).filter(Boolean));
+    process.once("SIGTERM",async()=>{await live.shutdown();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref()});
+  }
 }
 

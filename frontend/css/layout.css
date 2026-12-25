@@ -533,3 +533,12 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 #cvnav-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 #cvnav-tools[hidden]{display:none}
 .cvp #cvnav button{min-height:34px}
+
+/* Live collaboration indicators: transient DOM, never part of the slide. */
+#cvstage .cv-live-peer-frame{position:absolute;inset:-3px;border:2px dashed var(--peer-color,#2563eb);border-radius:3px;pointer-events:none!important;z-index:8;box-shadow:0 0 0 1px #fff9}
+#cvstage .cv-live-peer-name{position:absolute;top:0;right:0;transform:translateY(-100%);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--peer-color,#2563eb);color:#fff;font:600 12px/1.4 system-ui,sans-serif;padding:2px 7px;border-radius:4px 4px 0 0;pointer-events:none!important}
+.cvp .cv-live-peer-frame{display:none!important}
+
+#cvstage .cv-live-peer-frame.cv-live-peer-active{border-style:solid}
+
+#cvstage>.cv-live-peer-preview{box-sizing:border-box;z-index:100;background:color-mix(in srgb,var(--peer-color) 9%,transparent)}

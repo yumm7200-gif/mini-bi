@@ -11,6 +11,7 @@
   const delta=root.BICanvasDelta;
   const SAVE_DELAY=600,ACTIVE_POLL=1500,IDLE_POLL=3000;
   let queued=false,queuedForce=false,retryAt=0,lockTimer=null,lastSelection=[];
+  let liveMode=false,socket=null,liveReady=false,epoch=null,durableBase=null,durableRevision=0,reconnectTimer=null,requestSerial=0,livePeers=[],liveSendTimer=null,pendingRequests=new Map(),durableFull=false,pendingDurable=null,previewTimer=null,previewPositions=[];
   let debounce=null,activeSync=null,pointerDown=false,syncProblem="",draftProblem=false,recoveredRecord=null,lastSavedAt=0,recoveryPending=false,deltaEnabled=false,forceFull=false,saveDue=0,online=1;
   const recovery=owner?util.recoveryStore(localStorage,localStorage.getItem("mbUser")||"",id,clientId):null;
   let base=null,revision=0,fileRevision=0,token="",selected=[],locked=new Set(),timer=null,expiryTimer=null,busy=false,stopped=false,conflict=null,opening=false;
@@ -19,14 +20,88 @@
   const current=()=>root.collabDoc?.();
   const changed=()=>base&&current()&&util.key(current())!==util.key(base);
   const editing=()=>pointerDown||root.collabBusy();
+  const unsaved=()=>liveMode?durableBase&&current()&&util.key(util.clean(current()))!==util.key(durableBase):changed();
+  function paintPeers(){
+    const stage=document.getElementById("cvstage");if(!stage?.querySelectorAll)return;
+    for(const n of stage.querySelectorAll(".cv-live-peer-frame"))n.remove();
+    if(stage.closest(".cvp"))return;
+    const items=new Map([...stage.children].filter(n=>n.dataset?.id).map(n=>[n.dataset.id,n]));
+    for(const peer of livePeers)for(const id of peer.selected||[]){
+      const item=items.get(id);if(!item)continue;
+      const active=peer.active?.includes(id),frame=node("span"),label=node("span",peer.name+(active?" · กำลังแก้ไข":""));frame.className="cv-live-peer-frame"+(active?" cv-live-peer-active":"");label.className="cv-live-peer-name";
+      frame.style.setProperty("--peer-color",/^#[0-9a-f]{6}$/i.test(peer.color)?peer.color:"#2563eb");frame.append(label);
+      const pos=active&&peer.preview?.find(p=>p.id===id);
+      if(pos){frame.classList.add("cv-live-peer-preview");Object.assign(frame.style,{inset:"auto",left:pos.x+"px",top:pos.y+"px",width:pos.w+"px",height:pos.h+"px"});stage.append(frame)}else item.append(frame);
+    }
+  }
+  root.collabPaintPresence=paintPeers;
+  root.collabPreviewDrag=items=>{
+    if(!liveReady||!pointerDown)return;
+    previewPositions=items.filter(it=>["x","y","w","h"].every(k=>Number.isFinite(it[k]))).map(({id,x,y,w,h})=>({id,x,y,w,h}));
+    if(!previewTimer)previewTimer=setTimeout(()=>{previewTimer=null;if(liveReady&&pointerDown)wsSend({type:"preview",positions:previewPositions})},80);
+  };
+  function wsSend(b){if(socket?.readyState===1)socket.send(JSON.stringify(b))}
+  function clearRequests(){for(const p of pendingRequests.values()){clearTimeout(p.timer);p.reject(Error("การเชื่อมต่อแบบเรียลไทม์ขาดหาย"))}pendingRequests.clear()}
+  function liveRequest(body,force){
+    if(!liveReady)return Promise.reject(Error("กำลังเชื่อมต่อใหม่"));
+    return new Promise((resolve,reject)=>{
+      const requestId=++requestSerial,timer=setTimeout(()=>{pendingRequests.delete(requestId);reject(Error("เซิร์ฟเวอร์ตอบช้า"));socket?.close()},10000);
+      pendingRequests.set(requestId,{resolve,reject,timer});wsSend({...body,type:"sync",requestId,flush:force,durableFull});
+    });
+  }
+  function onDurable(r){
+    const previousDurable=durableRevision;
+    if(r.savedRevision>revision){if(r.savedDelta||r.savedDoc)pendingDurable=r;else durableFull=true;return}
+    if(pendingDurable&&pendingDurable.savedRevision<=revision){const pending=pendingDurable;pendingDurable=null;if(pending.savedRevision>durableRevision)onDurable(pending)}
+    if(r.savedRevision<durableRevision)return;
+    if(r.savedDoc){durableBase=util.clean(r.savedDoc);durableRevision=r.savedRevision;durableFull=false}
+    else if(r.savedDelta&&r.fromSavedRevision===durableRevision){try{durableBase=util.clean(delta.apply(durableBase,r.savedDelta));durableRevision=r.savedRevision}catch{durableFull=true}}
+    else if(r.savedRevision===revision&&base){durableBase=base;durableRevision=r.savedRevision;durableFull=false}
+    else if(r.savedRevision!==undefined&&r.savedRevision>durableRevision)durableFull=true;
+    if(durableRevision===r.savedRevision){if(durableRevision>previousDurable)lastSavedAt=Date.now();if(recoveredRecord&&!unsaved()){try{recovery?.removeIfUnchanged(recoveredRecord);recoveredRecord=null}catch{}}savedStatus()}
+  }
+  function connectLive(){
+    if(stopped||!liveMode||!accountOk())return;
+    clearTimeout(reconnectTimer);if(socket&&socket.readyState<=1)return;
+    liveReady=false;status("กำลังเชื่อมต่อแบบเรียลไทม์…");
+    const ws=socket=new WebSocket("wss://mini-bi.onrender.com/api/live-collab");
+    ws.onopen=()=>wsSend({type:"join",owner,id,clientId,token,session});
+    ws.onmessage=e=>{
+      if(ws!==socket||stopped||!accountOk())return;
+      let r;try{r=JSON.parse(e.data)}catch{return}
+      if(r.type==="joined"){
+        const remote=util.clean(r.doc),latest=util.clean(current()),mergeBase=epoch&&epoch!==r.epoch?durableBase:base;
+        const merged=util.merge(mergeBase||base,latest,remote);epoch=r.epoch;liveReady=true;base=remote;revision=r.revision;
+        durableBase=util.clean(r.savedDoc||r.doc);durableRevision=r.savedRevision;durableFull=false;pendingDurable=null;
+        fileRevision=r.fileRevision||0;if(Array.isArray(r.files))root.collabSetFiles?.(r.files);
+        if(merged){if(util.key(latest)!==util.key(merged))root.collabApply(merged)}
+        else if(!merged){conflict={doc:remote,revision:r.revision};status("การแก้ไขชนกัน · กดแก้ไขงานชนกัน")}
+        presence(r);checkpoint();if(!conflict)savedStatus();schedulePoll();if(changed()&&!recoveryPending&&!conflict)root.collabEdited();return;
+      }
+      if(r.type==="presence"){presence(r);return}
+      if(r.type==="changed"){if(liveReady)sync();return}
+      if(r.type==="saved"){onDurable(r);return}
+      if(r.type==="saveError"){status(r.message);return}
+      if(r.type==="reply"){
+        const p=pendingRequests.get(r.requestId);if(!p)return;pendingRequests.delete(r.requestId);clearTimeout(p.timer);
+        if(r.error)p.reject(Error(r.error));else if(r.reason)p.reject(Object.assign(Error(r.message),{status:409,data:r}));else p.resolve(r);
+      }
+    };
+    ws.onerror=()=>{};
+    ws.onclose=e=>{
+      if(ws!==socket)return;socket=null;liveReady=false;clearRequests();livePeers=[];paintPeers();checkpoint();
+      if(stopped)return;if([4401,4410].includes(e.code))return stop("เซสชันหรือลิงก์แก้ไขสิ้นสุดแล้ว");
+      status("การเชื่อมต่อขาดหาย · กำลังเชื่อมต่อใหม่");reconnectTimer=setTimeout(connectLive,1200);
+    };
+  }
   function checkpoint(){
     if(!recovery||!base||!accountOk()||stopped||(recoveryPending&&!recoveredRecord))return;
-    try{if(changed()){recovery.write(base,util.clean(current()));draftProblem=false}else{recovery.clear();draftProblem=false}}
+    try{if(unsaved()){recovery.write(liveMode&&durableBase?durableBase:base,util.clean(current()));draftProblem=false}else{recovery.clear();draftProblem=false}}
     catch{draftProblem=true}
   }
   function savedStatus(){
     checkpoint();
-    status(changed()?(draftProblem?"รอบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":"รอบันทึกบนคลาวด์…"):"บันทึกบนคลาวด์แล้ว · "+new Date(lastSavedAt||Date.now()).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));
+    status(unsaved()?(draftProblem?"รอบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":(liveMode?(changed()?"กำลังรอซิงก์…":"ซิงก์แล้ว · รอบันทึกบนคลาวด์ (10 วิ)"):"รอบันทึกบนคลาวด์…")):"บันทึกบนคลาวด์แล้ว · "+new Date(lastSavedAt||Date.now()).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));
   }
   function offerRecovery(files){
     if(!recovery)return false;
@@ -47,7 +122,7 @@
     card.append(node("h2",title),node("p",message));gate.append(card);return card;
   }
   function stop(message){
-    stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);clearTimeout(lockTimer);token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
+    stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);clearTimeout(lockTimer);clearTimeout(reconnectTimer);clearTimeout(liveSendTimer);clearTimeout(previewTimer);socket?.close();clearRequests();livePeers=[];paintPeers();token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
     const card=showGate("ไม่สามารถเข้าถึงงานร่วมกัน",message);const a=node("a","กลับ Mini BI");a.href=owner?"/canvas/project":"/";card.append(a);
   }
   async function api(suffix,body){
@@ -64,13 +139,13 @@
   function expiry(at){clearTimeout(expiryTimer);if(!at)return;const ms=new Date(at).getTime()-Date.now();if(ms<=0)return stop("ลิงก์หมดอายุแล้ว");expiryTimer=setTimeout(()=>expiry(at),Math.min(ms,2147483647))}
   function presence(r){
     online=r.online||1;locked=new Set(r.locked||[]);const n=document.getElementById("cv-collab-online");if(n)n.textContent="● ออนไลน์ "+(r.online||1)+" คน";
-    expiry(r.expiresAt);
+    expiry(r.expiresAt);if(Array.isArray(r.peers)){livePeers=r.peers;paintPeers()}
   }
   async function start(password){
     if(opening)return;opening=true;
     try{
       const r=await api("/open",{clientId,password});token=r.token;revision=r.revision;fileRevision=r.fileRevision||0;base=util.clean(r.doc);root.canvasProjectTitle=r.title||"งานนำเสนอ";root.openCollabCanvas(base,r.files);document.title="Mini BI — "+(r.title||"งานร่วมกัน");presence(r);lastSavedAt=Date.now();status("เปิดฉบับที่บันทึกบนคลาวด์แล้ว");
-      const recovering=offerRecovery(r.files);if(!recovering)savedStatus();deltaEnabled=!!delta&&r.deltaVersion===1;schedulePoll();
+      const recovering=offerRecovery(r.files);if(!recovering)savedStatus();deltaEnabled=!!delta&&r.deltaVersion===1;liveMode=r.liveVersion===1&&typeof WebSocket!=="undefined"&&!!delta;durableBase=base;durableRevision=revision;if(liveMode)connectLive();schedulePoll();
       if(owner&&!recovering&&new URLSearchParams(location.search).get("share")==="edit"){
         const next=new URL(location.href);next.searchParams.delete("share");history.replaceState(null,"",next.pathname+next.search+next.hash);
         root.openProjectPresentationShare?.("edit");
@@ -92,16 +167,16 @@
   const activeSelection=()=>editing()||changed()?selected:[];
   function lockSoon(){
     clearTimeout(lockTimer);if(stopped||!base)return;
-    lockTimer=setTimeout(()=>{if(util.key(activeSelection())!==util.key(lastSelection))sync()},160);
+    lockTimer=setTimeout(()=>{if(util.key(activeSelection())!==util.key(lastSelection)||liveMode)sync()},liveMode?30:160);
   }
   root.collabSelection=ids=>{selected=ids;lockSoon()};
   addEventListener("pointerdown",e=>{if(e.target.closest?.("#cvstage,#cvprops")){pointerDown=true;lockSoon()}},true);
   for(const type of ["pointerup","pointercancel","blur"])addEventListener(type,()=>{pointerDown=false;lockSoon()},true);
   root.collabLocked=id=>locked.has(id);
-  root.collabEdited=()=>{checkpoint();if(!changed())return;status(draftProblem?"กำลังบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":"กำลังรอบันทึกบนคลาวด์…");saveDue=Date.now()+SAVE_DELAY;clearTimeout(debounce);debounce=setTimeout(()=>sync(),SAVE_DELAY)};
+  root.collabEdited=()=>{checkpoint();if(!changed())return;if(liveMode){status("กำลังซิงก์ · รอบันทึกบนคลาวด์");saveDue=Date.now();if(!liveSendTimer)liveSendTimer=setTimeout(()=>{liveSendTimer=null;sync()},80);return;}status(draftProblem?"กำลังบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":"กำลังรอบันทึกบนคลาวด์…");saveDue=Date.now()+SAVE_DELAY;clearTimeout(debounce);debounce=setTimeout(()=>sync(),SAVE_DELAY)};
   function schedulePoll(){
     clearTimeout(timer);if(stopped)return;
-    const delay=document.hidden?8000:(!owner||online>1?ACTIVE_POLL:IDLE_POLL);
+    const delay=liveMode?5000:document.hidden?8000:(!owner||online>1?ACTIVE_POLL:IDLE_POLL);
     timer=setTimeout(async()=>{try{await sync()}finally{schedulePoll()}},Math.max(delay,retryAt-Date.now()));
   }
   function receivedDoc(r){
@@ -114,7 +189,7 @@
     }catch{forceFull=true;throw Error("รอข้อมูลฉบับเต็มเพื่อซิงก์ใหม่")}
   }
   function sync(force=false){
-    if(stopped||Date.now()<retryAt)return Promise.resolve();
+    if(stopped||Date.now()<retryAt||liveMode&&!liveReady)return Promise.resolve();
     if(activeSync){queued=true;queuedForce||=force;return activeSync}
     return activeSync=syncNow(force).finally(()=>{activeSync=null;if(queued&&!stopped){const nextForce=queuedForce;queued=queuedForce=false;setTimeout(()=>sync(nextForce),0)}});
   }
@@ -123,16 +198,17 @@
     try{
       if(!accountOk())return stop("เซสชันเข้าสู่ระบบสิ้นสุด");
       const local=util.clean(current()),dirty=util.key(local)!==util.key(base);
-      const body={clientId,token,revision,fileRevision,selected:activeSelection(),...(deltaEnabled?{deltaVersion:1,...(forceFull?{forceFull:true}:{})}:{})};
-      if(dirty&&!conflict&&!recoveryPending&&!pointerDown&&!document.querySelector("[contenteditable=true]")&&(force||Date.now()>=saveDue)){
+      const body={clientId,token,revision,fileRevision,selected:activeSelection(),...(liveMode?{focus:selected}:{}),...(deltaEnabled?{deltaVersion:1,...(forceFull?{forceFull:true}:{})}:{})};
+      if(dirty&&!conflict&&!recoveryPending&&!pointerDown&&(liveMode||!document.querySelector("[contenteditable=true]"))&&(force||Date.now()>=saveDue)){
         if(deltaEnabled){const patch=delta.diff(base,local);if(delta.hasChanges(patch))body.delta=patch}else body.doc=local;
       }
       const sent=body.delta!==undefined||body.doc!==undefined;
-      let r;try{r=await api("/sync",body);lastSelection=body.selected}catch(e){
+      let r;try{r=await (liveMode?liveRequest(body,force):api("/sync",body));lastSelection=body.selected}catch(e){
         if(e.status!==409)throw e;r=e.data;lastSelection=body.selected;syncProblem=e.message;presence(r);applyFiles(r);
+        if(r.reason==="live"){status(r.message);return}
         if(r.reason==="locked"){status("วัตถุกำลังถูกแก้ไขโดยสมาชิกอื่น · รอบันทึก");return}
         const remote=receivedDoc(r);if(!remote)throw Error("ไม่ได้รับข้อมูลล่าสุด");const latest=util.clean(current()),merged=util.merge(base,latest,remote);
-        if(merged&&!editing()){base=remote;revision=r.revision;root.collabApply(merged);checkpoint();status("รวมการเปลี่ยนแปลงแล้ว · รอบันทึก");clearTimeout(debounce);debounce=setTimeout(()=>sync(),Math.max(200,saveDue-Date.now()));return}
+        if(merged&&!editing()){base=remote;revision=r.revision;root.collabApply(merged);if(liveMode)onDurable(r);checkpoint();status("รวมการเปลี่ยนแปลงแล้ว · รอบันทึก");clearTimeout(debounce);debounce=setTimeout(()=>sync(),Math.max(200,saveDue-Date.now()));return}
         if(merged){status("มีการแก้ไขจากสมาชิกอื่น · คลิกพื้นที่ว่างเพื่อรวมงาน");return}
         conflict={doc:remote,revision:r.revision};status("การแก้ไขชนกัน · กดแก้ไขงานชนกัน");return;
       }
@@ -140,30 +216,31 @@
       if(stopped)return;applyFiles(r);
       if(conflict){const remote=receivedDoc(r);if(remote)conflict={doc:remote,revision:r.revision};return}
       if(body.delta!==undefined&&!r.acceptedDelta){if(r.deltaVersion!==1){deltaEnabled=false;status("กำลังปรับการเชื่อมต่อเพื่อบันทึกใหม่");clearTimeout(debounce);debounce=setTimeout(()=>sync(),250);return}throw Error("เซิร์ฟเวอร์ยังไม่ยืนยันการบันทึก")}
-      if(sent){base=local;revision=r.revision;lastSavedAt=Date.now();if(recoveredRecord){try{recovery?.removeIfUnchanged(recoveredRecord);recoveredRecord=null}catch{}}savedStatus()}
+      if(sent){base=local;revision=r.revision;if(!liveMode)lastSavedAt=Date.now();if(recoveredRecord&&!liveMode){try{recovery?.removeIfUnchanged(recoveredRecord);recoveredRecord=null}catch{}}savedStatus()}
       else if(r.doc||r.deltas){
         const remote=receivedDoc(r);
         if(!editing()&&!recoveryPending){
           const latest=util.clean(current()),merged=util.merge(base,latest,remote);
           if(!merged){conflict={doc:remote,revision:r.revision};status("การแก้ไขชนกัน · กดแก้ไขงานชนกัน");return}
-          base=remote;revision=r.revision;root.collabApply(merged);lastSavedAt=Date.now();savedStatus();
+          base=remote;revision=r.revision;root.collabApply(merged);if(!liveMode)lastSavedAt=Date.now();savedStatus();
           if(changed()){clearTimeout(debounce);debounce=setTimeout(()=>sync(),Math.max(0,saveDue-Date.now()))}
         }else status("มีงานใหม่ · รอจนแก้ไขเสร็จเพื่ออัปเดต");
       }
       else if(dirty)status("รอบันทึก…"+(draftProblem?" · พื้นที่กู้คืนไม่เพียงพอ":""));else savedStatus();
+      if(liveMode){onDurable(r);if(util.key(activeSelection())!==util.key(lastSelection))lockSoon();if(changed()&&!conflict&&!editing())root.collabEdited()}
     }catch(e){syncProblem=e.message;if([401,404,410].includes(e.status))stop(e.message);else{checkpoint();status("บันทึกคลาวด์ยังไม่สำเร็จ · "+e.message+(recovery&&!draftProblem&&changed()?" · มีฉบับกู้คืนในเครื่อง":""))}}finally{busy=false}
   }
   function applyFiles(r){if(Array.isArray(r.files)){fileRevision=r.fileRevision||0;root.collabSetFiles?.(r.files)}}
   root.flushProjectCollab=async()=>{
     if(stopped||!base)throw Error("ยังไม่ได้เปิดโปรเจกต์");
-    document.querySelector("[contenteditable=true]")?.blur();await root.flushCanvas?.();checkpoint();await sync(true);if(changed()&&!conflict&&!stopped)await sync(true);if(changed()||conflict||stopped||syncProblem)throw Error(syncProblem||"ยังมีงานที่ไม่ได้บันทึก กรุณารอหรือแก้ไขงานชนกันก่อน");savedStatus();
+    document.querySelector("[contenteditable=true]")?.blur();await root.flushCanvas?.();checkpoint();await sync(true);if((changed()||unsaved())&&!conflict&&!stopped)await sync(true);if(changed()||unsaved()||conflict||stopped||syncProblem||liveMode&&!liveReady)throw Error(syncProblem||"ยังมีงานที่ไม่ได้บันทึก กรุณารอหรือแก้ไขงานชนกันก่อน");savedStatus();
   };
   root.saveProjectNow=async()=>{status("กำลังบันทึก…");try{await root.flushProjectCollab();return true}catch(e){status("ยังบันทึกไม่สำเร็จ · "+e.message);return false}};
   root.downloadCollab=async()=>{
     try{
       await root.flushProjectCollab();
       // Revalidate currently active access on the backend at download time.
-      const r=await api("/sync",{clientId,token,revision,fileRevision,selected:activeSelection(),download:true});if(!r.download)throw Error("ดาวน์โหลดไม่ได้");
+      const r=await api("/sync",{clientId,token,revision,fileRevision,selected:[],download:true});if(!r.download)throw Error("ดาวน์โหลดไม่ได้");
       const href=URL.createObjectURL(new Blob([JSON.stringify(r.download)],{type:"application/json"})),a=node("a");a.href=href;a.download=(r.download.title||"mini-bi").replace(/[\\/:*?"<>|]/g,"_")+".minibi";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
     }catch(e){if([401,410].includes(e.status))stop(e.message);else alert(e.message)}
   };
@@ -183,8 +260,8 @@
     const url=URL.createObjectURL(new Blob([JSON.stringify(current())],{type:"application/json"})),a=node("a");a.href=url;a.download="mini-bi-unsaved-collab.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
     base=conflict.doc;revision=conflict.revision;conflict=null;root.collabApply(base);checkpoint();status("โหลดงานล่าสุดแล้ว");
   };
-  root.leaveCollab=async()=>{try{await root.flushProjectCollab()}catch{}if(changed()&&!confirm("ยังมีงานที่ไม่ได้บันทึก ต้องการออกหรือไม่?"))return;stopped=true;location.assign(owner?"/canvas/project":"/")};
-  addEventListener("beforeunload",e=>{if(!stopped&&changed()){checkpoint();e.preventDefault();e.returnValue=""}});
+  root.leaveCollab=async()=>{try{await root.flushProjectCollab()}catch{}if(unsaved()&&!confirm("ยังมีงานที่ไม่ได้บันทึก ต้องการออกหรือไม่?"))return;stopped=true;location.assign(owner?"/canvas/project":"/")};
+  addEventListener("beforeunload",e=>{if(!stopped&&unsaved()){checkpoint();e.preventDefault();e.returnValue=""}});
   addEventListener("storage",e=>{if(e.key==="mbToken"&&!accountOk())stop("บัญชีเปลี่ยนหรือออกจากระบบ")});
   document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();schedulePoll();sync()});
   addEventListener("pagehide",checkpoint);addEventListener("online",()=>sync());
