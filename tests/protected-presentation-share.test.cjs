@@ -4,7 +4,7 @@ const src=fs.readFileSync('api/shares.js','utf8'),server=fs.readFileSync('api/se
 const snapshot={version:1,size:[1280,720],bg:'#fff',pages:[{items:[{t:'text',id:'hello',text:'Private presentation'}]}]};
 const owner='owner1',records=new Map(),projects=new Map(),calls=[],routes=new Map();
 let now=Date.now();
-const safeMeta=r=>({mode:r.snapshot?.kind==="mini-bi-collab-v1"?"edit":"view",id:r.id,title:r.title,created_at:r.created_at,requires_password:r.requires_password,expires_at:r.expires_at,revoked_at:r.revoked_at});
+const safeMeta=r=>({live:r.snapshot?.livePresentation===true,mode:r.snapshot?.kind==="mini-bi-collab-v1"?"edit":"view",id:r.id,title:r.title,created_at:r.created_at,requires_password:r.requires_password,expires_at:r.expires_at,revoked_at:r.revoked_at});
 function applySqlMutation(doc,q,args,start){
   const next=structuredClone(doc);
   for(let i=start;i<args.length;){
@@ -35,6 +35,7 @@ const db={query:async(q,args=[])=>{
   if(q.startsWith('UPDATE')&&q.includes('revoked_at=COALESCE')){const r=records.get(args[1]);if(!r||r.owner_id!==args[0])return {rows:[]};r.revoked_at=new Date(now);if(r.snapshot?.kind!=="mini-bi-collab-v1")r.snapshot=null;r.password_salt=r.password_hash=null;return {rows:[safeMeta(r)]}}
   if(q.startsWith("UPDATE app.presentation_shares SET snapshot=")){if(!row||!active(row,now))return {rows:[]};row.snapshot=q.startsWith("UPDATE app.presentation_shares SET snapshot=$2")?JSON.parse(args[1]):applySqlMutation(row.snapshot,q,args,1);return {rows:[{id:row.id}]}}
   if(q.startsWith("SELECT title,snapshot"))return {rows:row?.owner_id===args[1]?[{title:row.title,snapshot:row.snapshot}]:[]};
+  if(q.includes("AND owner_id=$2 AND snapshot->>'livePresentation'='true'"))return {rows:row&&active(row,now)&&row.owner_id===args[1]&&row.snapshot?.livePresentation===true?[{...safeMeta(row),snapshot:row.snapshot}]:[]};
   if(q.startsWith('SELECT snapshot'))return {rows:row&&active(row,now)?[{snapshot:row.snapshot}]:[]};
   if(q.includes('FOR UPDATE'))return {rows:row?[{...safeMeta(row),owner_id:row.owner_id,snapshot:structuredClone(row.snapshot),password_hash:row.password_hash,password_salt:row.password_salt,failed_attempts:row.failed_attempts,attempt_started_at:row.attempt_started_at,locked_until:row.locked_until,db_now:new Date(now)}]:[]};
   if(q.includes('clock_timestamp() AS db_now'))return {rows:row?[{...safeMeta(row),...(q.includes("AS project_id")?{owner_id:row.owner_id,project_id:row.snapshot?.projectId}:{}),db_now:new Date(now)}]:[]};
@@ -44,7 +45,7 @@ const db={query:async(q,args=[])=>{
 },connect:async()=>({query:db.query,release(){}})};
 const app={use(p,f){routes.set('guard '+p,f)},get(p,...f){routes.set('GET '+p,f.at(-1))},post(p,...f){routes.set('POST '+p,f.at(-1))},delete(p,...f){routes.set('DELETE '+p,f.at(-1))}};
 const guard=()=>{};
-const original=Module._load;Module._load=function(name,...args){if(name==='express')return {json:()=>()=>{}};return original.call(this,name,...args)};try{setupShares(app,db,guard)}finally{Module._load=original}
+const original=Module._load;Module._load=function(name,...args){if(name==='express')return {json:()=>()=>{}};return original.call(this,name,...args)};try{setupShares(app,db,guard,{presentation:{},has:()=>false,pause:async()=>()=>{},revoke(){}})}finally{Module._load=original}
 async function invoke(method,route,{id,body,userId=owner}={}){const out={code:200,headers:{},body:null},res={set(k,v){out.headers[k]=v;return this},status(c){out.code=c;return this},json(b){out.body=b;return this}};await routes.get(method+' '+route)({params:{id},body,userId,tokenHash:"session-"+userId},res,e=>{throw e});return out}
 (async()=>{
   assert.deepEqual(Object.keys(DURATIONS),['5m','10m','15m','30m','1h','5h','1d','3d','7d','15d','never']);assert.equal(DURATIONS['15d'],1296000);assert.equal(DURATIONS.never,null);
@@ -66,6 +67,15 @@ async function invoke(method,route,{id,body,userId=owner}={}){const out={code:20
   const rejected=await invoke("POST","/api/shares",{body:{mode:"view",title:"Public",duration:"15d",requiresPassword:false,snapshot}});assert.equal(rejected.code,400);
   // Existing pre-change public links remain usable; seed a legacy row.
   const legacyId="a".repeat(48);records.set(legacyId,{...r,id:legacyId,snapshot,requires_password:false,password_salt:null,password_hash:null,expires_at:null,revoked_at:null});assert.equal((await invoke("POST","/api/share/:id/open",{id:legacyId,body:{}})).code,200);
+  // Live is a password-protected read-only share with a separately authorized owner host.
+  const live=await invoke("POST","/api/shares",{body:{title:"Live private",duration:"never",mode:"view",livePresentation:true,requiresPassword:true,password:secret,snapshot}}),lid=live.body.id;
+  assert.equal(live.code,201);assert.equal(live.body.live,true);
+  const liveMeta=await invoke("GET","/api/share/:id",{id:lid});assert.equal(liveMeta.body.title,undefined);assert(!liveMeta.body.liveToken);assert(!liveMeta.body.snapshot);
+  const badLive=await invoke("POST","/api/share/:id/open",{id:lid,body:{password:"incorrect"}});assert.equal(badLive.code,401);assert(!badLive.body.liveToken);
+  const liveView=await invoke("POST","/api/share/:id/open",{id:lid,body:{password:secret}});assert.equal(liveView.body.live,true);assert(liveView.body.liveToken);assert.deepEqual(liveView.body.snapshot,snapshot);
+  const forbiddenHost=await invoke("GET","/api/shares/:id/live-host",{id:lid,userId:"not-owner"});assert.equal(forbiddenHost.code,410);
+  const host=await invoke("GET","/api/shares/:id/live-host",{id:lid});assert.equal(host.code,200);assert(host.body.liveToken);assert.notEqual(host.body.liveToken,liveView.body.liveToken);assert.deepEqual(host.body.snapshot,snapshot);
+  await invoke("DELETE","/api/shares/:id",{id:lid});assert.equal((await invoke("GET","/api/shares/:id/live-host",{id:lid})).code,410);
   const collab={doc:{size:[1280,720],cur:0,pages:[{items:[{t:"text",id:"x",text:"one"},{t:"rect",id:"y",x:20}]}]},files:[{name:"used.csv",rows:[{value:1}]}]};
   const edit=await invoke("POST","/api/shares",{body:{mode:"edit",title:"Team",duration:"never",requiresPassword:false,collab}});
   assert.equal(edit.code,201);const eid=edit.body.id;assert.equal(edit.body.mode,"edit");
