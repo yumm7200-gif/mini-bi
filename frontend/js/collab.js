@@ -261,7 +261,7 @@
     const url=URL.createObjectURL(new Blob([JSON.stringify(current())],{type:"application/json"})),a=node("a");a.href=url;a.download="mini-bi-unsaved-collab.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
     base=conflict.doc;revision=conflict.revision;conflict=null;root.collabApply(base);checkpoint();status("โหลดงานล่าสุดแล้ว");
   };
-  root.leaveCollab=async()=>{try{await root.flushProjectCollab()}catch{}if(unsaved()&&!await BIDialog.confirm("ยังมีงานที่ไม่ได้บันทึก ต้องการออกหรือไม่?",{title:"ออกจากงานร่วมกัน",confirmLabel:"ออกจากงาน",warning:true}))return;stopped=true;location.assign(owner?"/canvas/project":"/")};
+  root.leaveCollab=async()=>{try{await root.flushProjectCollab()}catch{}if(unsaved()&&!await BIDialog.confirm("ยังมีงานที่ไม่ได้บันทึก ต้องการออกหรือไม่?",{title:"ออกจากงานร่วมกัน",confirmLabel:"ออกจากงาน",warning:true}))return;stopped=true;location.assign(owner?"/canvas/project?returnCanvas="+encodeURIComponent(id):"/")};
   addEventListener("beforeunload",e=>{if(!stopped&&unsaved()){checkpoint();e.preventDefault();e.returnValue=""}});
   addEventListener("storage",e=>{if(e.key==="mbToken"&&!accountOk())stop("บัญชีเปลี่ยนหรือออกจากระบบ")});
   document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();schedulePoll();sync()});

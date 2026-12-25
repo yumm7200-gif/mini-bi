@@ -99,3 +99,6 @@ body.present #project-files-panel,body:has(#canvasview.cvp) #project-files-panel
 @media(max-width:600px){.pw-caption{flex-basis:100%;margin:0}.pw-header{gap:4px}.pw-button{min-height:36px}.pw-file-name{max-width:160px}}
 
 .pw-button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+
+/* A return to the legacy editor still restores its own datasets, but does not flash Welcome. */
+html[data-project-opening="legacy-canvas"] #app{display:none!important}

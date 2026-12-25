@@ -11,6 +11,13 @@ async function request(suffix="",body){
   const data=await r.json().catch(()=>({}));if(session!==localStorage.getItem("mbToken"))throw Error("บัญชีเปลี่ยน กรุณาเข้าสู่ระบบใหม่");
   if(!r.ok)throw Error(data.message||"ไม่สามารถเปิดโปรเจกต์ได้");return data;
 }
+const returnTo=new URLSearchParams(location.search).get("returnCanvas");
+const canvasBack=()=>{
+  // Explicit return targets are scoped and validated; never fall through to the import page.
+  if(idPattern.test(returnTo||""))return path+"?id="+encodeURIComponent(returnTo);
+  if(returnTo!=="legacy")try{const last=JSON.parse(sessionStorage.getItem("mini-bi-last-owner-canvas")||"null");if(last?.user===(localStorage.getItem("mbUser")||"")&&idPattern.test(last.id))return path+"?id="+encodeURIComponent(last.id)}catch{}
+  return "/canvas?from=projects";
+};
 const editor=id=>reportLibrary?"/report?project="+encodeURIComponent(id):path+"?id="+encodeURIComponent(id);
 const blank=()=>({size:[1280,720],bg:"#ffffff",cur:0,pages:[{items:[]}]});
 let busy=false;
@@ -47,7 +54,7 @@ async function create(payload,suggested,{share=false,beforeSave}={}){
   });
 }
 window.createCanvasProject=(payload,title,options={})=>{if(window.canvasProjectOwner&&window.canvasProjectId&&!options.asCopy)return window.flushProjectCollab?.().then(()=>true);return create(payload,title,{...options,beforeSave:()=>window.flushCanvas?.()})};
-window.openProjectLibrary=async()=>{try{await window.flushCanvas?.();location.assign(path)}catch(e){BIDialog.alert(e.message)}};
+window.openProjectLibrary=async()=>{try{await window.flushCanvas?.();location.assign(path+(location.pathname==="/canvas"?"?returnCanvas=legacy":""))}catch(e){BIDialog.alert(e.message)}};
 window.importCanvasProjectFile=async file=>{
   if(!file)return;
   if(file.size>8*1024*1024)throw Error("ไฟล์ใหญ่เกิน 8 MB");
@@ -81,7 +88,7 @@ const openProject=()=>window.openCanvasProjectFile();
 const svgIcon=(content,viewBox="0 0 24 24")=>{const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox",viewBox);svg.setAttribute("aria-hidden","true");svg.innerHTML=content;return svg};
 const searchIcon=svgIcon('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>');
 const sortIcon=svgIcon('<path d="M4 5h12M4 10h9M4 15h6M19 5v14m-4-4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>');
-const header=node("header",{className:"cp-head"},node("div",{className:"cp-heading"},node("h1",{textContent:reportLibrary?"โปรเจกต์ของฉัน":"โปรเจกต์งานนำเสนอ"}),node("p",{textContent:reportLibrary?"เลือกโปรเจกต์เพื่อเปิด Report, Table และ Canvas ที่ใช้ข้อมูลชุดเดียวกัน":"จัดการแดชบอร์ด เปิดแก้ไขงานเดิม และแชร์งานนำเสนอ"})),node("div",{className:"cp-actions"},button(reportLibrary?"งานเดิม":"กลับ Canvas","back",()=>location.assign(reportLibrary?"/report?legacy=1":"/canvas")),button("เปิดไฟล์","open",openProject),primary("สร้างโปรเจกต์",newProject)));
+const header=node("header",{className:"cp-head"},node("div",{className:"cp-heading"},node("h1",{textContent:reportLibrary?"โปรเจกต์ของฉัน":"โปรเจกต์งานนำเสนอ"}),node("p",{textContent:reportLibrary?"เลือกโปรเจกต์เพื่อเปิด Report, Table และ Canvas ที่ใช้ข้อมูลชุดเดียวกัน":"จัดการแดชบอร์ด เปิดแก้ไขงานเดิม และแชร์งานนำเสนอ"})),node("div",{className:"cp-actions"},button(reportLibrary?"งานเดิม":"กลับ Canvas","back",()=>location.assign(reportLibrary?"/report?legacy=1":canvasBack())),button("เปิดไฟล์","open",openProject),primary("สร้างโปรเจกต์",newProject)));
 const search=node("input",{type:"search",placeholder:"ค้นหาโปรเจกต์...",ariaLabel:"ค้นหาโปรเจกต์"}),count=node("span",{role:"status",className:"cp-count"}),sort=node("select",{ariaLabel:"เรียงตาม"});
 for(const [value,textContent] of [["recent","เรียงตาม: แก้ไขล่าสุด"],["oldest","เรียงตาม: แก้ไขเก่าสุด"],["name","เรียงตาม: ชื่อ (ก–ฮ / A–Z)"],["name-desc","เรียงตาม: ชื่อย้อนกลับ"]])sort.append(node("option",{value,textContent}));
 const grid=node("div",{className:"cp-grid"}),status=node("p",{role:"status",className:"cp-status",textContent:"กำลังโหลดโปรเจกต์…"});

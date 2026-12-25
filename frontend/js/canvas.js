@@ -1149,7 +1149,7 @@ window.openCollabCanvas=(doc,files)=>{
   // An authenticated owner is in the project workspace, not a guest-only editor.
   const owner=!!window.canvasProjectOwner;
   document.documentElement.classList.add("bi-collab");
-  if(owner)document.documentElement.classList.add("bi-project-owner");
+  if(owner){document.documentElement.classList.add("bi-project-owner");try{sessionStorage.setItem("mini-bi-last-owner-canvas",JSON.stringify({id:window.canvasProjectId,user:localStorage.getItem("mbUser")||""}))}catch{}}
   $("tabs").hidden=!owner;
   if(owner)for(const tab of $("tabs").children)tab.setAttribute("aria-pressed",String(tab.dataset.mobileLabel==="Canvas"));
   if(!stage())ui();render();window.mountProjectFiles?.(files);
