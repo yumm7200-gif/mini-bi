@@ -69,7 +69,7 @@ async function writeProject(n,data,h,m,interactive=false){
     if(previousMatches)return await request(endpoint(n),"PUT",{data,version:remote.version});
     if(!interactive)throw e;
     const label=n===CLOUD_PRESENTATION?"แดชบอร์ดรวม":n;
-    if(!confirm("พบงานคนละฉบับบนคลาวด์: "+label+"\n\nต้องการบันทึกงานในเครื่องเป็นฉบับหลักหรือไม่? ระบบจะเก็บฉบับบนคลาวด์เดิมเป็นไฟล์สำรองในงานของฉันก่อน และจะไม่เขียนทับหากสำรองไม่สำเร็จ\n\nกด ยกเลิก เพื่อรักษาทั้งสองฉบับไว้โดยไม่เปลี่ยนแปลง"))throw e;
+    if(!await BIDialog.confirm("พบงานคนละฉบับบนคลาวด์: "+label+"\n\nต้องการบันทึกงานในเครื่องเป็นฉบับหลักหรือไม่? ระบบจะเก็บฉบับบนคลาวด์เดิมเป็นไฟล์สำรองในงานของฉันก่อน และจะไม่เขียนทับหากสำรองไม่สำเร็จ\n\nกด ยกเลิก เพื่อรักษาทั้งสองฉบับไว้โดยไม่เปลี่ยนแปลง",{title:"งานบนคลาวด์ไม่ตรงกัน",confirmLabel:"สำรองและบันทึก",warning:true}))throw e;
     const backup={kind:"mini-bi-recovery-v1",originalName:n,version:remote.version,data:remote.data};
     const bh=await digest(stableJSON(backup));
     const backupName=RECOVERY_PREFIX+bh.slice(0,32)+" "+label.slice(0,110);
@@ -119,7 +119,7 @@ async function flushForNavigation(){
 }
 async function mine(){
   if(navigating)return;navigating=true;document.body.inert=true;
-  try{await flushForNavigation();location.assign("/mysheet")}catch(e){if(confirm(e.message+"\nเปิดงานของฉันเพื่อจัดการฉบับบนคลาวด์หรือไม่? ข้อมูลในเครื่องจะยังไม่ถูกลบ"))location.assign("/mysheet")}
+  try{await flushForNavigation();location.assign("/mysheet")}catch(e){if(await BIDialog.confirm(e.message+"\nเปิดงานของฉันเพื่อจัดการฉบับบนคลาวด์หรือไม่? ข้อมูลในเครื่องจะยังไม่ถูกลบ",{title:"บันทึกบนคลาวด์ยังไม่สำเร็จ",confirmLabel:"เปิดงานของฉัน",warning:true}))location.assign("/mysheet")}
   finally{navigating=false;document.body.inert=false}
 }
 async function logout(){
@@ -170,7 +170,7 @@ window.openMySheets=()=>{closeProfile();return mine()};
 const projects=railButton("งานของฉัน",icons.folder,window.openMySheets);
 const profile=railButton("โปรไฟล์ ("+user+")",icons.user,()=>toggleProfile());
 profile.setAttribute("aria-expanded","false");profile.setAttribute("aria-controls","mbprofile");
-const signout=railButton("ออกจากระบบ",icons.logout,()=>{closeProfile();logout().catch(e=>alert(e.message))});
+const signout=railButton("ออกจากระบบ",icons.logout,()=>{closeProfile();logout().catch(e=>BIDialog.alert(e.message))});
 const panel=el("section",{id:"mbprofile",hidden:true,ariaLabel:"โปรไฟล์"});
 const head=el("div",{className:"mb-profile-head"}),avatar=el("div",{className:"mb-avatar",textContent:user.slice(0,1).toUpperCase()||"?"}),info=el("div");
 info.append(el("strong",{textContent:user||"ผู้ใช้"}),el("small",{textContent:"บัญชีของฉัน"}));head.append(avatar,info);

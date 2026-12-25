@@ -26,7 +26,7 @@ const graph={id:'canvas-com',t:'chart',x:60,y:60,w:560,h:320,spec:{chartId:'char
 const other={id:'canvas-other',t:'chart',x:50,y:430,w:350,h:220,spec:{...files[1].specs[0],chartId:'chart-other',src:{file:files[1].name,table:''}}};
 const cv={size:[1280,720],cur:0,pages:[{items:[graph,other]},{items:[]}]},name='combined',M=new Set();let S=graph.id,saves=0,renders=0,alerts=[];
 const pg=()=>cv.pages[cv.cur].items,save=()=>saves++,render=()=>renders++,liveBounds=item=>itemBounds(item),alert=m=>alerts.push(m),btn=(t,f)=>el('button',{textContent:t,onclick:f}),cvFont=()=>'',sourceFiles=()=>files,fileCharts=f=>files.find(x=>x.name===f)?.specs||[],sourceContext=s=>cvSourceContext(s.src,files),sourceName=s=>s.src?.file||current,reportChoice=(file,id)=>'report:'+JSON.stringify([file,id]);
-current=files[1].name;raw=files[1].rows;cols=schemaColumns(raw);model=files[1].model;specs=files[1].specs;reconcileChartConfigs();selectedChartId='report-other';
+const BIDialog={alert};current=files[1].name;raw=files[1].rows;cols=schemaColumns(raw);model=files[1].model;specs=files[1].specs;reconcileChartConfigs();selectedChartId='report-other';
 const cards=()=>pg().filter(i=>i.t==='kpi'),button=(dlg,t)=>dlg.find(n=>n.tagName==='button'&&n.textContent===t);
 requestKpis(['max']);
 let k=cards()[0];assert.equal(k.source.kind,'canvas');assert.equal(k.source.id,graph.id);assert.equal(k.source.chartId,graph.spec.chartId);assert.equal(k.source.file,files[0].name);assert.equal(kpiItemsFor(k.source,pg(),chartConfigs).summary[3].value,14410000);assert.equal(kpiItemsFor({kind:'report',file:files[1].name,id:'report-other'},pg(),chartConfigs).summary[3].value,37);

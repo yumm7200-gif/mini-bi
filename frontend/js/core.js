@@ -261,7 +261,7 @@ function renderReportFileTabs(records){
 async function openReportFile(name){
   if(!name||name===current||reportFileBusy)return;
   reportFileBusy=true;renderReportFileTabs(reportFileOrder.map(name=>({name})));
-  try{const file=await get(name);if(!file?.rows?.length)return alert("ไม่พบข้อมูลของไฟล์นี้");$("sheet").hidden=true;await load(file.rows,file.name);if(window.getRoute?.()!=="report")window.openView?.("report")}
+  try{const file=await get(name);if(!file?.rows?.length)return BIDialog.alert("ไม่พบข้อมูลของไฟล์นี้");$("sheet").hidden=true;await load(file.rows,file.name);if(window.getRoute?.()!=="report")window.openView?.("report")}
   finally{reportFileBusy=false;await listRecent()}
 }
 function setupReportFilePages(){
@@ -295,7 +295,7 @@ async function load(rows,name,percentColumns){
   const old=await get(name);
   if(current&&raw.length){clearTimeout(timer);await save()}
   const next=rows.filter(r=>Object.values(r).some(v=>v!==""));
-  if(!next.length)return alert("ไม่พบข้อมูลในไฟล์");
+  if(!next.length)return BIDialog.alert("ไม่พบข้อมูลในไฟล์");
   raw=next;model={m:{},c:{},t:{},r:[],h:[],d:[],...old?.model};if(Array.isArray(percentColumns))model.percentColumns=percentColumns;applyCols();
   cols=schemaColumns(raw);current=name;reportSlicers=typeof BISlicer!=="undefined"?(old?.slicers||[]).map(BISlicer.normalize):[];
   // Old shared click filters are intentionally not restored. Older saves
@@ -831,7 +831,7 @@ $("file").onchange=async e=>{
     $("sheet").replaceChildren(...wb.SheetNames.map(v=>el("option",{value:v,textContent:v})));
     $("sheet").hidden=wb.SheetNames.length<2;
     openSheet();
-  }catch(err){alert("เปิดไฟล์ไม่ได้ ตรวจว่าเป็น CSV หรือ Excel")}
+  }catch(err){BIDialog.alert("เปิดไฟล์ไม่ได้ ตรวจว่าเป็น CSV หรือ Excel")}
   e.target.value="";
 };
 // Excel percentages are stored as ratios: retain their number-format metadata.
@@ -859,7 +859,7 @@ $("uncross").onclick=()=>{const s=chartConfigs.get(selectedChartId);if(!s)return
 $("add").onclick=()=>addReportChart();
 $("recent").onchange=async()=>{const f=await get($("recent").value);if(f){$("sheet").hidden=true;load(f.rows,f.name)}};
 $("forget").onclick=async()=>{
-  const name=$("recent").value;if(!name||!confirm(`ลบ "${name}" และการตั้งค่าที่บันทึกไว้?`))return;
+  const name=$("recent").value;if(!name||!await BIDialog.confirm(`ลบ "${name}" และการตั้งค่าที่บันทึกไว้?`,{title:"ลบไฟล์",confirmLabel:"ลบไฟล์",danger:true}))return;
   clearTimeout(timer);await store("readwrite",o=>o.delete(name));window.cdel?.(name);
   if(name===current){current="";raw=[];$("app").hidden=true;try{localStorage.removeItem("mini-bi-last")}catch{};window.setRoute?.("welcome","หน้าแรก",false)}
   $("saved").textContent="";listRecent();

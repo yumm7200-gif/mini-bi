@@ -542,3 +542,29 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 #cvstage .cv-live-peer-frame.cv-live-peer-active{border-style:solid}
 
 #cvstage>.cv-live-peer-preview{box-sizing:border-box;z-index:100;background:color-mix(in srgb,var(--peer-color) 9%,transparent)}
+
+/* Themed app messages and confirmations, including nested share confirmations. */
+.bi-message-dialog{width:min(490px,calc(100vw - 30px));max-height:calc(100dvh - 36px);box-sizing:border-box;overflow:auto;margin:auto;padding:22px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);box-shadow:0 18px 64px #0005;color-scheme:light}
+[data-theme="dark"] .bi-message-dialog{color-scheme:dark}
+.bi-message-dialog::backdrop{background:rgba(11,18,30,.58)}
+.bi-message-head{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.bi-message-head h2{font-size:19px;line-height:1.4;margin:0;overflow-wrap:anywhere}
+.bi-message-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:10px;background:color-mix(in srgb,#1685db 14%,var(--card));color:var(--color-brand,#1685db)}
+.bi-message-icon svg{width:22px;height:22px}
+.bi-message-icon.is-warning{background:color-mix(in srgb,#d97706 16%,var(--card));color:#b66a06}
+.bi-message-icon.is-danger{background:color-mix(in srgb,#dc2626 14%,var(--card));color:#dc2626}
+[data-theme="dark"] .bi-message-icon.is-warning{color:#fbbf24}
+[data-theme="dark"] .bi-message-icon.is-danger{color:#fb7185}
+.bi-message-form,.bi-message-body{display:flex;flex-direction:column;gap:12px;min-width:0}
+.bi-message-body p{font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;color:var(--ink)}
+.bi-message-body .bi-message-detail{font-size:12px;color:var(--mute)}
+.bi-message-list{padding:10px 12px 10px 30px;margin:0;max-height:min(28dvh,200px);overflow:auto;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--line) 18%,var(--card));font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.bi-message-list li+li{margin-top:5px}
+.bi-message-input{box-sizing:border-box;width:100%;min-height:42px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:9px 12px;font:inherit}
+.bi-message-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:8px;flex-wrap:wrap}
+.bi-message-actions button{min-height:40px;min-width:90px;box-sizing:border-box;padding:9px 16px;border-radius:8px;font-weight:600}
+.bi-message-cancel{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.bi-message-approve{background:#136bc0;color:#fff;border:1px solid transparent}
+.bi-message-approve.is-danger{background:#bc2835;color:white}
+.bi-message-dialog :focus-visible{outline:2px solid #1685db;outline-offset:3px}
+@media(max-width:440px){.bi-message-dialog{padding:17px}.bi-message-actions button{flex:1;min-width:0}.bi-message-head h2{font-size:17px}}

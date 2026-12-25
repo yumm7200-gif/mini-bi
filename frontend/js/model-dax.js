@@ -219,7 +219,7 @@ function showDax(kind="m",name=""){
   const list=el("div",{className:"card"});
   for(const k of ["m","c"])for(const n in model[k]){const row=el("div",{className:"bar"}),v=k==="m"?evalM(n,flt(),data()):null;
     row.append(el("code",{textContent:(k==="c"?"ƒ ":"∑ ")+n+" = "+model[k][n]+(v!=null?"  →  "+v.toLocaleString("th-TH"):"")}),btn("แก้ไข",()=>showDax(k,n)),
-      btn("ลบ",()=>{if(!confirm("ลบ "+n+"?"))return;delete model[k][n];if(k==="c"){raw.forEach(r=>delete r[n]);delete filters[n]}refresh();showDax()}));list.append(row)}
+      btn("ลบ",async()=>{const target=model;if(!await BIDialog.confirm("ลบ "+n+"?",{title:"ลบสูตร",confirmLabel:"ลบ",danger:true})||model!==target||!Object.hasOwn(model[k],n))return;delete model[k][n];if(k==="c"){raw.forEach(r=>delete r[n]);delete filters[n]}refresh();showDax()}));list.append(row)}
   const bar=el("div",{className:"bar"});bar.append(btn("+ เมชเชอร์ใหม่",()=>showDax("m")),btn("+ คอลัมน์ใหม่",()=>showDax("c")));
   $("measures").replaceChildren(bar,box,list);
 }
@@ -395,13 +395,13 @@ async function cropPdf(){
     if(x1-x0<10||y1-y0<10){box.style.display="none";return}
     const c=el("canvas");c.width=Math.round((x1-x0)*k);c.height=Math.round((y1-y0)*k);
     c.getContext("2d").drawImage(cv,(x0-r.left)*k,(y0-r.top)*k,c.width,c.height,0,0,c.width,c.height);
-    done();try{await toPdf([c],pdfName("crop"))}catch(err){alert(err.message)}};
+    done();try{await toPdf([c],pdfName("crop"))}catch(err){BIDialog.alert(err.message)}};
 }
 $("pdf").onclick=()=>{$("pdfmenu").hidden=!$("pdfmenu").hidden};
-$("pdfpage").onclick=async()=>{$("pdfmenu").hidden=true;try{await lib(H2C,()=>window.html2canvas);await toPdf([await html2canvas($("canvas"),{scale:2,backgroundColor:getComputedStyle(document.body).backgroundColor})],pdfName("report"))}catch(e){alert(e.message)}};
+$("pdfpage").onclick=async()=>{$("pdfmenu").hidden=true;try{await lib(H2C,()=>window.html2canvas);await toPdf([await html2canvas($("canvas"),{scale:2,backgroundColor:getComputedStyle(document.body).backgroundColor})],pdfName("report"))}catch(e){BIDialog.alert(e.message)}};
 addEventListener("click",e=>{if(!$("pdfwrap").contains(e.target))$("pdfmenu").hidden=true});
-$("pdfall").onclick=async()=>{$("pdfmenu").hidden=true;if(!charts.length)return;try{await toPdf(chartPages(),pdfName("charts"))}catch(e){alert(e.message)}};
-$("pdfcrop").onclick=async()=>{$("pdfmenu").hidden=true;try{await cropPdf()}catch(e){alert(e.message)}};
+$("pdfall").onclick=async()=>{$("pdfmenu").hidden=true;if(!charts.length)return;try{await toPdf(chartPages(),pdfName("charts"))}catch(e){BIDialog.alert(e.message)}};
+$("pdfcrop").onclick=async()=>{$("pdfmenu").hidden=true;try{await cropPdf()}catch(e){BIDialog.alert(e.message)}};
 $("lock").onclick=e=>{locked=!locked;$("grid").classList.toggle("locked",locked);e.currentTarget.setAttribute("aria-pressed",locked);e.currentTarget.textContent=locked?"ปลดล็อกตำแหน่ง":"ล็อกตำแหน่ง"};
 $("snap").onclick=e=>{snap=!snap;e.currentTarget.setAttribute("aria-pressed",snap)};
 const HB=["hbar","stackbar","stackbar100"],ST=["stackcol","stackcol100","stackbar","stackbar100"],SPLIT=["bar","hbar","line","area","radar",...ST],REFT=["bar","stackcol","line","area"];
