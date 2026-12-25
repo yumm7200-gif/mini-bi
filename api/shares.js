@@ -30,7 +30,7 @@ const projectTitle=t=>typeof t==="string"?t.trim().slice(0,160):"";
 const validProjectId=id=>typeof id==="string"&&ID.test(id);
 const projectExport=(data)=>({kind:projectKind,version:1,title:data.title,doc:data.doc,files:data.files});
 
-function metadata(row){return {mode:row.mode==="edit"?"edit":"view",id:row.id,title:row.title,requiresPassword:row.requires_password,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at}}
+function metadata(row){return {mode:row.mode==="edit"?"edit":"view",id:row.id,title:row.title,requiresPassword:row.requires_password,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at,...(row.live===true?{live:true}:{})}}
 function failedAttempt(row,now){const old=row.attempt_started_at?new Date(row.attempt_started_at).getTime():0,start=old&&now-old<WINDOW_MS?old:now,count=start===old?Number(row.failed_attempts||0)+1:1;return {start:new Date(start),count,lockedUntil:count>=MAX_FAILURES?new Date(now+WINDOW_MS):null}}
 // Shared editor payloads are separate from public projection snapshots.
 function safeTree(v,depth=0){
@@ -85,7 +85,10 @@ function jsonbMutation(column,args,operations,doc){
   return expression;
 }
 function makeLiveCollab(db){
-  return require("./live-collab").createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMutation,projectPrefix:PROJECT_PREFIX,projectKind});
+  const co=require("./live-collab").createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMutation,projectPrefix:PROJECT_PREFIX,projectKind});
+  const presentation=require("./live-presentation").createLivePresentation(db,{checkToken});
+  return {...co,presentation,attach(server,origins){co.attach(server,origins);presentation.attach(server,origins)},revoke(id){co.revoke(id);presentation.revoke(id)},logout(tokenHash){co.logout(tokenHash);presentation.logout(tokenHash)},async shutdown(){presentation.shutdown();await co.shutdown()}};
+
 }
 function updateWorkspaceFiles(files,b){
   if(!Array.isArray(files))return null;
@@ -103,7 +106,7 @@ function setupShares(app,db,guard,live=null){
   const route=f=>async(req,res,next)=>{res.set("Cache-Control","no-store, private");try{await ensure();await f(req,res)}catch(e){next(e)}};
   const unavailable=res=>res.status(410).json({message:"ลิงก์หมดอายุ ถูกปิด หรือไม่พบลิงก์"});
   const limited=(res,until,now)=>res.set("Retry-After",String(Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000)))).status(429).json({message:"กรอกรหัสผิดหลายครั้ง กรุณารอ 10 นาที",retryAfter:Math.max(1,Math.ceil((new Date(until).getTime()-now)/1000))});
-  const columns="id,title,requires_password,created_at,expires_at,revoked_at,CASE WHEN snapshot->>'kind'='mini-bi-collab-v1' THEN 'edit' ELSE 'view' END AS mode";
+  const columns="id,title,requires_password,created_at,expires_at,revoked_at,CASE WHEN snapshot->>'kind'='mini-bi-collab-v1' THEN 'edit' ELSE 'view' END AS mode,COALESCE(snapshot->>'livePresentation'='true',false) AS live";
   const express=require("express");
   app.use("/api/canvas-projects",guard);
   app.get("/api/canvas-projects",route(async(req,res)=>{
@@ -182,6 +185,8 @@ function setupShares(app,db,guard,live=null){
     const b=req.body||{},title=typeof b.title==="string"?b.title.trim().slice(0,160):"";
     const mode=b.mode||"view";
     if(!title||!["view","edit"].includes(mode)||!Object.hasOwn(DURATIONS,b.duration)||typeof b.requiresPassword!=="boolean"||(mode==="view"?(!b.requiresPassword||!validSnapshot(b.snapshot)):!(validProjectId(b.projectId)||validCollab(b.collab)))||b.requiresPassword&&!validPassword(b.password))return res.status(400).json({message:"ชื่อ อายุลิงก์ รหัสผ่าน หรือข้อมูลพรีเซนต์ไม่ถูกต้อง"});
+    if(b.livePresentation===true&&(mode!=="view"||!live?.presentation))return res.status(400).json({message:"Live Presentation ยังไม่พร้อมใช้งาน"});
+    const viewSnapshot=mode==="view"?{...b.snapshot}:null;if(viewSnapshot){delete viewSnapshot.livePresentation;if(b.livePresentation===true)viewSnapshot.livePresentation=true}
     const credentials=b.requiresPassword?await hashPassword(b.password):{salt:null,hash:null};
     const id=crypto.randomBytes(24).toString("hex"),seconds=DURATIONS[b.duration];
     const client=await db.connect();
@@ -195,9 +200,16 @@ function setupShares(app,db,guard,live=null){
         const {rows:[p]}=await client.query("SELECT data->>'kind' AS kind FROM app.projects WHERE user_id=$1 AND name=$2",[req.userId,projectKey(b.projectId)]);
         if(p?.kind!==projectKind){await client.query("ROLLBACK");return unavailable(res)}
       }
-      const {rows:[row]}=await client.query(`INSERT INTO app.presentation_shares(id,owner_id,title,snapshot,requires_password,password_salt,password_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::integer IS NULL THEN NULL ELSE now()+make_interval(secs=>$8::integer) END) RETURNING ${columns}`,[id,String(req.userId),title,JSON.stringify(mode==="edit"?(b.projectId?{kind:collabKind,projectId:b.projectId}:{kind:collabKind,doc:b.collab.doc,files:b.collab.files,revision:1,presence:{}}):b.snapshot),b.requiresPassword,credentials.salt,credentials.hash,seconds]);
+      const {rows:[row]}=await client.query(`INSERT INTO app.presentation_shares(id,owner_id,title,snapshot,requires_password,password_salt,password_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::integer IS NULL THEN NULL ELSE now()+make_interval(secs=>$8::integer) END) RETURNING ${columns}`,[id,String(req.userId),title,JSON.stringify(mode==="edit"?(b.projectId?{kind:collabKind,projectId:b.projectId}:{kind:collabKind,doc:b.collab.doc,files:b.collab.files,revision:1,presence:{}}):viewSnapshot),b.requiresPassword,credentials.salt,credentials.hash,seconds]);
       await client.query("COMMIT");res.status(201).json(metadata(row));
     }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }));
+  app.get("/api/shares/:id/live-host",route(async(req,res)=>{
+    const id=req.params.id;if(!ID.test(id)||!live?.presentation)return unavailable(res);
+    const {rows:[row]}=await db.query(`SELECT ${columns},snapshot FROM app.presentation_shares WHERE id=$1 AND owner_id=$2 AND snapshot->>'livePresentation'='true' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`,[id,String(req.userId)]);
+    if(!row?.snapshot||row.snapshot.kind===collabKind||row.snapshot.livePresentation!==true)return unavailable(res);
+    const {livePresentation,...snapshot}=publicSnapshot(row.snapshot);
+    res.json({...metadata(row),live:true,snapshot,liveToken:shareToken("live-host:"+id+":"+req.tokenHash,row.expires_at),...(row.snapshot.slicerPrivate?{filterToken:shareToken(id,row.expires_at)}:{})});
   }));
   app.delete("/api/shares/:id",route(async(req,res)=>{
     if(!ID.test(req.params.id))return unavailable(res);
@@ -232,7 +244,8 @@ function setupShares(app,db,guard,live=null){
       // Snapshot selected only after verified password and fresh expiry check.
       const {rows:[data]}=await client.query("SELECT snapshot FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[row.id]);
       await client.query("COMMIT");if(!data?.snapshot||data.snapshot.kind===collabKind)return unavailable(res);
-      res.json({...metadata(row),snapshot:publicSnapshot(data.snapshot),...(data.snapshot.slicerPrivate?{filterToken:shareToken(row.id,row.expires_at)}:{})});
+      const {livePresentation,...snapshot}=publicSnapshot(data.snapshot);
+      res.json({...metadata(row),snapshot,...(data.snapshot.slicerPrivate?{filterToken:shareToken(row.id,row.expires_at)}:{}),...(livePresentation===true&&live?.presentation?{live:true,liveToken:shareToken("live-view:"+row.id,row.expires_at)}:{})});
     }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
   }));
   // Collaboration uses the same private share record; all editing endpoints

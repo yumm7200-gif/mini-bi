@@ -144,6 +144,7 @@ function createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMuta
     const {WebSocketServer}=require("ws");
     const wss=new WebSocketServer({noServer:true,maxPayload:MAX_BYTES,perMessageDeflate:false});
     server.on("upgrade",(req,socket,head)=>{
+      if(req.url==="/api/live-presentation")return;
       if(req.url!=="/api/live-collab"||!origins.includes(req.headers.origin)){socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");socket.destroy();return}
       wss.handleUpgrade(req,socket,head,ws=>{ws.alive=true;ws.on("pong",()=>ws.alive=true);accept(ws)});
     });
