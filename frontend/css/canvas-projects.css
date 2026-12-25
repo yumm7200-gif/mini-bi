@@ -1,0 +1,55 @@
+/* Canvas project library: light/dark tokens and a responsive, single-level toolbar. */
+.cp-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.cp-button svg{width:18px;height:18px;flex:none}
+html.bi-collab:has(.cp-library) body{padding-left:0;padding-right:0;padding-bottom:0}
+html.bi-collab #welcome:has(.cp-library){place-items:start center;min-height:calc(100vh - var(--rh) - 8px);padding:0 24px 48px;background:var(--cp-page,#f6f8fa)}
+.cp-library{--cp-primary:#2453ca;--cp-hover:#1943b4;--cp-soft:#edf3f7;--cp-folder:#dce7f1;--cp-blue-soft:#c2d5ea;--cp-art-line:#71869b;--cp-border:color-mix(in srgb,var(--line) 82%,var(--card));width:100%;max-width:1176px;margin:clamp(28px,4vw,48px) auto 0;color:var(--ink)}
+html[data-theme="dark"] #welcome:has(.cp-library){--cp-page:#1c2026}
+html[data-theme="dark"] .cp-library{--cp-primary:#2c5ed8;--cp-hover:#386be5;--cp-soft:#26313d;--cp-folder:#374b60;--cp-blue-soft:#345675;--cp-art-line:#a6b8ca}
+@media(prefers-color-scheme:dark){html:not([data-theme="light"]) #welcome:has(.cp-library){--cp-page:#1c2026}html:not([data-theme="light"]) .cp-library{--cp-primary:#2c5ed8;--cp-hover:#386be5;--cp-soft:#26313d;--cp-folder:#374b60;--cp-blue-soft:#345675;--cp-art-line:#a6b8ca}}
+.cp-library .cp-head{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;margin:0 0 32px}
+.cp-library .cp-heading h1{font-size:clamp(24px,2.5vw,32px);font-weight:750;line-height:1.25;margin:0 0 4px;letter-spacing:-.35px}
+#welcome .cp-heading p{font-size:14px;line-height:1.5;color:var(--mute)}
+.cp-library .cp-actions,.cp-library .cp-empty-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#welcome .cp-library .cp-button{border:1px solid var(--cp-border);border-radius:8px;background:var(--card);color:var(--ink);min-height:38px;padding:8px 13px;font-size:14px;font-weight:600;line-height:20px;box-shadow:0 1px 2px #0000000a}
+#welcome .cp-library .cp-button:hover{background:var(--rail)}
+#welcome .cp-library .cp-primary{background:var(--cp-primary);border-color:var(--cp-primary);color:#fff}
+#welcome .cp-library .cp-primary:hover{background:var(--cp-hover);border-color:var(--cp-hover)}
+.cp-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.cp-search,.cp-sort{position:relative;display:flex;align-items:center;min-width:0}
+.cp-search{width:min(372px,100%)}
+.cp-search svg,.cp-sort svg{width:18px;height:18px;position:absolute;left:12px;pointer-events:none;color:var(--mute)}
+.cp-library .cp-search input,.cp-library .cp-sort select{width:100%;height:40px;border-radius:8px;border:1px solid var(--cp-border);background:var(--card);color:var(--ink);font-size:14px;padding:8px 12px 8px 38px;box-shadow:0 1px 2px #00000008;min-width:0}
+.cp-search input::placeholder{color:var(--mute);opacity:1}
+.cp-sort-group{display:flex;align-items:center;flex-wrap:wrap;gap:16px}
+.cp-count{padding:4px 10px;border:1px solid var(--cp-border);border-radius:999px;background:color-mix(in srgb,var(--rail) 70%,var(--card));font-size:12px;color:var(--mute)}
+.cp-sort{width:224px;max-width:100%}
+.cp-library .cp-sort select{padding-right:12px;cursor:pointer}
+.cp-library .cp-status{color:var(--mute);text-align:center;padding:24px 0}
+.cp-library .cp-empty{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:492px;width:100%;min-height:342px;margin:68px auto 0;padding:40px 34px 34px;border:1px solid var(--cp-border);border-radius:12px;background:var(--card);box-shadow:0 2px 5px #00000009}
+.cp-library [hidden]{display:none!important}
+.cp-illustration{width:120px;height:110px;margin-bottom:12px}
+.cp-illustration svg{width:100%;height:100%}
+#welcome .cp-empty h2{margin:0 0 8px;font-size:20px;font-weight:700;line-height:1.4;color:var(--ink)}
+#welcome .cp-empty p{max-width:390px;font-size:14px;line-height:1.55;color:var(--mute)}
+.cp-library .cp-empty-actions{justify-content:center;margin-top:24px}
+.cp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(248px,100%),1fr));gap:16px}
+#welcome .cp-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--cp-border);border-radius:10px;background:var(--card);text-align:left;cursor:pointer;color:var(--ink);min-width:0;overflow:hidden;white-space:normal}
+#welcome .cp-card:hover{border-color:var(--cp-primary);background:var(--card)}
+.cp-preview{height:130px;border:1px solid var(--cp-border);border-radius:6px;background:var(--rail);display:grid;place-items:center;color:var(--mute)}
+.cp-preview svg{width:42px;height:42px}.cp-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}.cp-card small{color:var(--mute)}
+@media(max-width:700px){html.bi-collab #welcome:has(.cp-library){padding:0 16px 28px}.cp-library .cp-head{gap:16px;margin-bottom:24px}.cp-library .cp-actions{gap:8px}.cp-toolbar{align-items:stretch;gap:12px}.cp-search{width:100%}.cp-sort-group{width:100%;justify-content:space-between;gap:8px}.cp-sort{flex:1;max-width:224px}.cp-library .cp-empty{margin-top:30px;padding:25px 18px;min-height:0}.cp-illustration{width:104px;height:96px}.cp-library .cp-empty-actions{gap:8px}.cp-library .cp-actions .cp-button{flex:1}}
+@media(max-width:390px){.cp-library .cp-actions{width:100%}.cp-library .cp-actions .cp-button{font-size:12px;padding:7px 8px}.cp-library .cp-empty-actions .cp-button{font-size:13px}}
+
+/* Project creation uses a themed, accessible dialog rather than native prompts. */
+.cp-save-dialog{width:min(470px,calc(100vw - 28px));box-sizing:border-box}
+.cp-save-dialog header h2{font-size:20px;line-height:1.4}
+.cp-save-dialog .share-caption{margin:12px 0 20px}
+.cp-save-dialog form{gap:14px}
+.cp-save-dialog .cp-dialog-status{color:var(--ink);min-height:1.3em;font-size:13px;line-height:1.5;overflow-wrap:anywhere;margin:0}
+.cp-save-dialog .cp-dialog-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
+.cp-save-dialog .cp-dialog-actions button{min-height:40px;min-width:90px}
+.cp-save-dialog button:not(.share-primary){background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.cp-save-dialog button:disabled{opacity:.65;cursor:wait}
+.cp-save-dialog input:focus-visible,.cp-save-dialog button:focus-visible{outline:2px solid var(--color-brand,#136bc0);outline-offset:2px}
+@media(max-width:440px){.cp-save-dialog{padding:16px}.cp-save-dialog .cp-dialog-actions button{flex:1}}

@@ -26,7 +26,7 @@ function resetHistory(){undoStack=[];redoStack=[];historyLast=historySnapshot();
 function historyPush(stack,snapshot){stack.push(snapshot);while(stack.length>25||stack.length>1&&stack.reduce((n,s)=>n+s.length,0)>10_000_000)stack.shift()}
 function recordHistory(){const next=historySnapshot(),key=historyKey();if(historyLast&&key!==historyComparable){historyPush(undoStack,historyLast);redoStack=[]}historyLast=next;historyComparable=key;updateHistoryButtons()}
 function historyStep(redo){if(P)return;const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;if(!from.length)return;historyPush(to,historySnapshot());cv=normalizeCanvasDoc(JSON.parse(from.pop()),boardMode==="file"?name:"");S=null;M.clear();historyLast=historySnapshot();historyComparable=historyKey();save(false);updateHistoryButtons();render()}
-const save=(history=true)=>{if(history)recordHistory();dirty=true;clearTimeout(T);T=setTimeout(()=>put().catch(e=>console.warn("Canvas local save failed",e)),400)};
+const save=(history=true)=>{if(history)recordHistory();if(collab){window.collabEdited?.();return}dirty=true;clearTimeout(T);T=setTimeout(()=>put().catch(e=>console.warn("Canvas local save failed",e)),400)};
 window.flushCanvas=async()=>{do{await put()}while(name&&(dirty||canvasWrite))};
 window.canvasCloudState=()=>({boardMode,lastFile:current,route:window.getRoute?.()||"welcome"});
 window.restoreCanvasBoardMode=mode=>{if(mode==="shared"||mode==="file")boardMode=mode};
@@ -409,8 +409,9 @@ const down=(e,it,d)=>{
     moveTo(m);clearSmartGuides();save();syncPages()};
   d.onpointermove=moveTo;d.onpointerup=m=>finish(m,false);d.onpointercancel=d.onlostpointercapture=()=>finish(null,true)};
 const edit=(d,it)=>{const t=d.querySelector(".tx");d.querySelectorAll(".h").forEach(x=>x.remove());t.contentEditable="true";t.focus();getSelection().selectAllChildren(t);
-  t.onkeydown=e=>{if(e.key==="Escape")t.blur();e.stopPropagation()};
-  t.onblur=()=>{t.contentEditable="false";it.text=t.innerText;it.h=Math.max(it.h||12,t.scrollHeight||12);save();upd(it)}};
+  t.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.code==="KeyS"){e.preventDefault();t.blur();saveCanvasNow()}else if(e.key==="Escape")t.blur();e.stopPropagation()};
+  t.oninput=()=>{if(collab){it.text=t.innerText;it.h=Math.max(it.h||12,t.scrollHeight||12);window.collabEdited?.()}};
+  t.onblur=()=>{t.oninput=null;t.contentEditable="false";it.text=t.innerText;it.h=Math.max(it.h||12,t.scrollHeight||12);save();upd(it)}};
 function mk(it){
   const d=el("div",{className:"cvi "+it.t}),s=d.style;d.dataset.id=it.id;s.opacity=it.op??1;
   if(it.t==="connector")makeConnector(d,it);
@@ -441,7 +442,7 @@ function fit(){const [W,H]=cv.size,wrap=$("cvwrap"),compact=matchMedia("(max-wid
 function changeCanvasZoom(factor){const wrap=$("cvwrap");zoomFactor=Math.max(1,Math.min(6,factor));const x=(wrap.scrollLeft+wrap.clientWidth/2)/K,y=(wrap.scrollTop+wrap.clientHeight/2)/K;fit();wrap.scrollLeft=Math.max(0,x*K-wrap.clientWidth/2);wrap.scrollTop=Math.max(0,y*K-wrap.clientHeight/2)}
 function render(){const st=stage();st.querySelectorAll(".chart").forEach(c=>c._ch?.destroy());st.replaceChildren(...pg().map(i=>{try{return mk(i)}catch(e){console.warn("Canvas item",i.id,e);const fallback=el("div",{className:"cvi cv-broken-item",textContent:"แสดงวัตถุไม่ได้: "+e.message});fallback.dataset.id=i.id;Object.assign(fallback.style,{left:(i.x||0)+"px",top:(i.y||0)+"px",width:(i.w||200)+"px",height:(i.h||100)+"px"});fallback.onpointerdown=()=>{S=i.id};return fallback}}));if(typeof BICanvasTools!=="undefined")for(const it of BICanvasTools.masterItems(cv.master,cv.size).reverse()){const d=mk(it);d.classList.add("cv-master-object");d.removeAttribute("data-id");d.onpointerdown=d.oncontextmenu=d.ondblclick=null;st.prepend(d)}
   st.querySelectorAll(".chart").forEach(c=>c._go?.());fit();refreshConnectors();sync();if(P)canvasInk?.mount()}
-const go=i=>{cv.cur=i;S=null;M.clear();if(!collab)save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
+const go=i=>{cv.cur=i;S=null;M.clear();save();render();$("cvpages")?.querySelector("[aria-pressed=true]")?.scrollIntoView({block:"nearest",inline:"nearest"})};
 const add=it=>{if(it.t==="chart"&&it.spec){const used=new Set(cv.pages.flatMap(p=>p.items.filter(i=>i.t==="chart").map(i=>i.spec?.chartId)));if(!it.spec.chartId||used.has(it.spec.chartId))it.spec.chartId=newChartId()}M.clear();const n=pg().length%8*30;Object.assign(it,{id:uid(),x:60+n,y:60+n});pg().push(it);M.add(it.id);S=it.id;save();render()};
 const orderItem=front=>{const items=pg(),it=cur();if(!it)return;const ids=new Set(M.size?[...M]:[it.id]),selected=items.filter(i=>ids.has(i.id)),rest=items.filter(i=>!ids.has(i.id));cv.pages[cv.cur].items=front?[...rest,...selected]:[...selected,...rest];save();render()};
 const del=()=>{const it=cur(),ids=M.size?M:new Set(it?[it.id]:[]);if(pg().some(i=>ids.has(i.id)&&i.lock))return;const keep=pg().filter(i=>!ids.has(i.id));if(keep.length===pg().length)return;detachLinks(pg(),new Set(pg().filter(i=>!keep.includes(i)).map(i=>i.id)),liveBounds);cv.pages[cv.cur].items=keep;M.clear();S=null;save();render()};
@@ -607,6 +608,7 @@ function reportCanvasSpec(s,file,type=""){const spec=cloneChartConfig(s);spec.ch
 function previewNewChart(type="bar"){const src=selectedTable(),ctx=cvSourceContext(src,sourceFiles());if(!ctx?.cols.length)return alert("เลือกไฟล์หรือตารางที่มีข้อมูลก่อน");openChartPreview({...cvDefaults(ctx.rows,ctx.model,type),chartId:newChartId(),type,src},null,{allowTemplates:true})}
 function previewReportChart(type){const file=selFile.value,s=fileCharts(file).find(x=>x.chartId===selChart.value);if(!s)return alert("กรุณาเลือกไฟล์และกราฟจาก Report ก่อน");const draft=reportCanvasSpec(s,file,type),ctx=sourceContext(draft);if(ctx&&!draft.axisManual){const m=columnMetadata(draft.x,ctx.rows,ctx.model,draft);if(m.dataType==="numeric"||m.kind==="identifier"){const preset=recommendedVisualPreset(ctx.rows,ctx.model,draft.type);draft.x=preset.x;draft.bucket=preset.bucket;delete draft.pointFilter}}openChartPreview(draft);}
 const CV_RIBBON_ICONS={
+  save:'<path d="M4 3h13l3 3v15H4zM7 3v7h10V3M8 21v-7h8v7"/>',
   chevronDown:'<path d="m6 9 6 6 6-6"/>',
   chevronUp:'<path d="m6 15 6-6 6 6"/>',
   shapeRect:'<rect x="4" y="5" width="16" height="14"/>',
@@ -966,6 +968,7 @@ function openPresenterNotes(){
     return ()=>{page.notes=notes.value;save()};
   });
 }
+async function saveCanvasNow(){if(collab)return window.saveProjectNow?.();try{await window.flushCanvas();if(window.mbSaveNow)await window.mbSaveNow();const n=$("cv-import-status");if(n)n.textContent=window.mbSaveNow?"บันทึกบนคลาวด์แล้ว":"บันทึกในเครื่องแล้ว"}catch(e){const n=$("cv-import-status");if(n)n.textContent=e.message||"บันทึกไม่สำเร็จ"}}
 function ui(){
   const v=V(),ribbon=el("div",{id:"cvribbon"}),tabs=el("div",{className:"cvtabs"}),body=el("div",{id:"cv-ribbon-body",className:"cvbody"}),panels={};
   const tabBar=el("div",{className:"cv-tab-bar"}),props=el("div",{id:"cvprops",className:"bar"}),editorFold=btn("",()=>setEditorRibbonCollapsed(!ribbonCollapsed));
@@ -1000,13 +1003,13 @@ function ui(){
   const batch=el("input",{type:"file",multiple:true,accept:".csv,.xlsx,.xls",hidden:true});batch.onchange=async()=>{const files=[...batch.files];batch.value="";if(!files.length)return;const status=$("cv-import-status");status.textContent="กำลังนำเข้า "+files.length+" ไฟล์…";try{const result=await cvImportFiles(files);cvFiles=await cvFileRecords();sync();status.textContent="เพิ่ม "+result.added.length+" ตาราง"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}catch(e){status.textContent="นำเข้าไม่สำเร็จ"}};
   const controls=el("div",{id:"cv-ribbon-board",className:"cv-board-bar"});
   if(collab){
-    controls.append(ribbonButton("folder",window.canvasProjectOwner?"โปรเจกต์ของฉัน":"ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("strong",{textContent:window.canvasProjectTitle||"งานร่วมกัน"}),ribbonButton("download","ดาวน์โหลด",()=>window.downloadCollab?.()));
+    controls.append(ribbonButton("folder",window.canvasProjectOwner?"โปรเจกต์ของฉัน":"ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("strong",{textContent:window.canvasProjectTitle||"งานร่วมกัน"}),ribbonButton("download","ดาวน์โหลด",()=>window.downloadCollab?.()),ribbonButton("save","บันทึก",()=>window.saveProjectNow?.()));
     if(window.canvasProjectOwner){
       batch.onchange=()=>{const files=[...batch.files];batch.value="";if(files.length)window.importProjectData?.(files)};
-      controls.append(ribbonButton("page","นำเข้าข้อมูล",()=>batch.click()),batch,ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:window.canvasProjectTitle,build:buildPresentationSnapshot,buildCollab:buildCollabPayload,projectId:window.canvasProjectId,beforeShare:window.flushProjectCollab})));
+      controls.append(ribbonButton("page","นำเข้าข้อมูล",()=>batch.click()),batch,ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openProjectPresentationShare?.()));
     }
     controls.append(el("span",{id:"cv-collab-status",role:"status"}),el("span",{id:"cv-collab-online"}),ribbonButton("page","แก้ไขงานชนกัน",()=>window.resolveCollab?.()));
-  }else controls.append(ribbonButton("folder","โปรเจกต์ของฉัน",()=>window.openProjectLibrary?.()),ribbonButton("page","บันทึกเป็นโปรเจกต์",()=>window.createCanvasProject?.(buildCollabPayload(),boardMode==="shared"?"แดชบอร์ดรวม":current)),ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload})),el("span",{id:"cv-import-status",role:"status"}),batch);
+  }else controls.append(ribbonButton("folder","โปรเจกต์ของฉัน",()=>window.openProjectLibrary?.()),ribbonButton("save","บันทึก",saveCanvasNow),ribbonButton("page","บันทึกเป็นโปรเจกต์",()=>window.createCanvasProject?.(buildCollabPayload(),boardMode==="shared"?"แดชบอร์ดรวม":current)),ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload})),el("span",{id:"cv-import-status",role:"status"}),batch);
   undoButton=ribbonButton("undo","เลิกทำ",()=>historyStep(false));undoButton.title="Undo (Ctrl+Z)";
   redoButton=ribbonButton("redo","ทำซ้ำ",()=>historyStep(true));redoButton.title="Redo (Ctrl+Y / Ctrl+Shift+Z)";
   group(home,"ประวัติ",undoButton,redoButton);updateHistoryButtons();
@@ -1079,6 +1082,7 @@ const _sync=sync;sync=function(){_sync();const n=$("cvpn");if(n)n.textContent=`$
 addEventListener("fullscreenchange",()=>{if(P&&!document.fullscreenElement)present(false)});
 addEventListener("resize",()=>{document.querySelectorAll("#cvribbon .cvdd[open]").forEach(d=>{d.open=false;d.querySelector(".cvlist")?.hidePopover?.()});if(!V().hidden&&stage())fit()});
 addEventListener("keydown",e=>{if(V().hidden||document.getElementById("cv-chart-preview")?.open||document.getElementById("cv-kpi-picker")?.open)return;
+  if(!P&&(e.ctrlKey||e.metaKey)&&e.code==="KeyS"){e.preventDefault();saveCanvasNow();return}
   if(P){if(e.key==="Escape")present(false);else if(["ArrowRight","PageDown"," "].includes(e.key)&&cv.cur<cv.pages.length-1){e.preventDefault();go(cv.cur+1)}else if(["ArrowLeft","PageUp"].includes(e.key)&&cv.cur>0)go(cv.cur-1);return}
   if((e.key==="Delete"||e.key==="Backspace")&&S&&!e.target.closest("input,textarea,select,[contenteditable=true]"))del();
   else if(e.key==="Escape"){closeMenu();if(S)pick(null)}
@@ -1120,6 +1124,7 @@ function buildCollabPayload(){
   const files=sourceFiles().filter(f=>names.has(f.name)).map(f=>({name:f.name,rows:f.rows,model:f.model,specs:f.specs,filterScope:f.filterScope,search:f.search,dedupe:f.dedupe,filters:f.filters}));
   return {doc,files:JSON.parse(JSON.stringify(files))};
 }
+window.openProjectPresentationShare=initialMode=>{if(window.canvasProjectOwner)window.openPresentationShare({title:window.canvasProjectTitle,build:buildPresentationSnapshot,buildCollab:buildCollabPayload,projectId:window.canvasProjectId,beforeShare:window.flushProjectCollab,initialMode})};
 window.openCollabCanvas=(doc,files)=>{
   collab=true;current="";raw=[];specs=[];cvFiles=files;name="collab";cv=normalizeCanvasDoc(doc);S=null;M.clear();resetHistory();
   $("welcome").hidden=true;$("app").hidden=false;$("report").hidden=true;$("canvasview").hidden=false;$("tabs").hidden=true;$("rgroups").hidden=true;
