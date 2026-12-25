@@ -8,7 +8,8 @@
   root.canvasProjectOwner=owner;root.canvasProjectId=owner?id:null;
   const session=localStorage.getItem("mbToken"),clientId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
   const gate=document.getElementById("welcome"),app=document.getElementById("app"),node=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
-  let debounce=null,activeSync=null,pointerDown=false,syncProblem="",draftProblem=false,recoveredRecord=null,lastSavedAt=0,recoveryPending=false;
+  const delta=root.BICanvasDelta;
+  let debounce=null,activeSync=null,pointerDown=false,syncProblem="",draftProblem=false,recoveredRecord=null,lastSavedAt=0,recoveryPending=false,deltaEnabled=false,forceFull=false,saveDue=0,online=1;
   const recovery=owner?util.recoveryStore(localStorage,localStorage.getItem("mbUser")||"",id,clientId):null;
   let base=null,revision=0,fileRevision=0,token="",selected=[],locked=new Set(),timer=null,expiryTimer=null,busy=false,stopped=false,conflict=null,opening=false;
   const status=t=>{const n=document.getElementById("cv-collab-status");if(n)n.textContent=t};
@@ -44,7 +45,7 @@
     card.append(node("h2",title),node("p",message));gate.append(card);return card;
   }
   function stop(message){
-    stopped=true;clearInterval(timer);clearTimeout(expiryTimer);clearTimeout(debounce);token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
+    stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
     const card=showGate("ไม่สามารถเข้าถึงงานร่วมกัน",message);const a=node("a","กลับ Mini BI");a.href=owner?"/canvas/project":"/";card.append(a);
   }
   async function api(suffix,body){
@@ -59,14 +60,14 @@
   }
   function expiry(at){clearTimeout(expiryTimer);if(!at)return;const ms=new Date(at).getTime()-Date.now();if(ms<=0)return stop("ลิงก์หมดอายุแล้ว");expiryTimer=setTimeout(()=>expiry(at),Math.min(ms,2147483647))}
   function presence(r){
-    locked=new Set(r.locked||[]);const n=document.getElementById("cv-collab-online");if(n)n.textContent="● ออนไลน์ "+(r.online||1)+" คน";
+    online=r.online||1;locked=new Set(r.locked||[]);const n=document.getElementById("cv-collab-online");if(n)n.textContent="● ออนไลน์ "+(r.online||1)+" คน";
     expiry(r.expiresAt);
   }
   async function start(password){
     if(opening)return;opening=true;
     try{
       const r=await api("/open",{clientId,password});token=r.token;revision=r.revision;fileRevision=r.fileRevision||0;base=util.clean(r.doc);root.canvasProjectTitle=r.title||"งานนำเสนอ";root.openCollabCanvas(base,r.files);document.title="Mini BI — "+(r.title||"งานร่วมกัน");presence(r);lastSavedAt=Date.now();status("เปิดฉบับที่บันทึกบนคลาวด์แล้ว");
-      const recovering=offerRecovery(r.files);if(!recovering)savedStatus();timer=setInterval(sync,2500);
+      const recovering=offerRecovery(r.files);if(!recovering)savedStatus();deltaEnabled=!!delta&&r.deltaVersion===1;schedulePoll();
       if(owner&&!recovering&&new URLSearchParams(location.search).get("share")==="edit"){
         const next=new URL(location.href);next.searchParams.delete("share");history.replaceState(null,"",next.pathname+next.search+next.hash);
         root.openProjectPresentationShare?.("edit");
@@ -89,35 +90,52 @@
   addEventListener("pointerdown",e=>{if(e.target.closest?.("#cvstage"))pointerDown=true},true);
   for(const type of ["pointerup","pointercancel","blur"])addEventListener(type,()=>{pointerDown=false},true);
   root.collabLocked=id=>locked.has(id);
-  root.collabEdited=()=>{checkpoint();if(!changed())return;status(draftProblem?"กำลังบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":"กำลังรอบันทึกบนคลาวด์…");clearTimeout(debounce);debounce=setTimeout(sync,600)};
-  function sync(){return activeSync||=(syncNow().finally(()=>activeSync=null))}
-  async function syncNow(){
+  root.collabEdited=()=>{checkpoint();if(!changed())return;status(draftProblem?"กำลังบันทึก · พื้นที่กู้คืนในเครื่องไม่เพียงพอ":"กำลังรอบันทึกบนคลาวด์…");saveDue=Date.now()+3000;clearTimeout(debounce);debounce=setTimeout(()=>sync(),3000)};
+  function schedulePoll(){
+    clearTimeout(timer);if(stopped)return;
+    timer=setTimeout(async()=>{try{await sync()}finally{schedulePoll()}},online>1?2500:12000);
+  }
+  function receivedDoc(r){
+    if(r.doc){forceFull=false;return util.clean(r.doc)}
+    if(!r.deltas)return null;
+    try{
+      let doc=base,rev=revision;
+      for(const entry of r.deltas){if(entry.from!==rev||entry.to!==rev+1)throw Error("Invalid delta revision");doc=delta.apply(doc,entry.delta);rev=entry.to}
+      if(rev!==r.revision)throw Error("Incomplete delta");forceFull=false;return util.clean(doc);
+    }catch{forceFull=true;throw Error("รอข้อมูลฉบับเต็มเพื่อซิงก์ใหม่")}
+  }
+  function sync(force=false){return activeSync||=(syncNow(force).finally(()=>activeSync=null))}
+  async function syncNow(force=false){
     if(busy||stopped||!base)return;busy=true;syncProblem="";
     try{
       if(!accountOk())return stop("เซสชันเข้าสู่ระบบสิ้นสุด");
       const local=util.clean(current()),dirty=util.key(local)!==util.key(base);
-      const body={clientId,token,revision,fileRevision,selected};
-      if(dirty&&!conflict&&!recoveryPending&&!pointerDown&&!document.querySelector("[contenteditable=true]"))body.doc=local;
+      const body={clientId,token,revision,fileRevision,selected,...(deltaEnabled?{deltaVersion:1,...(forceFull?{forceFull:true}:{})}:{})};
+      if(dirty&&!conflict&&!recoveryPending&&!pointerDown&&!document.querySelector("[contenteditable=true]")&&(force||Date.now()>=saveDue)){
+        if(deltaEnabled){const patch=delta.diff(base,local);if(delta.hasChanges(patch))body.delta=patch}else body.doc=local;
+      }
+      const sent=body.delta!==undefined||body.doc!==undefined;
       let r;try{r=await api("/sync",body)}catch(e){
         if(e.status!==409)throw e;r=e.data;syncProblem=e.message;presence(r);applyFiles(r);
         if(r.reason==="locked"){status("วัตถุกำลังถูกแก้ไขโดยสมาชิกอื่น · รอบันทึก");return}
-        const latest=util.clean(current()),merged=util.merge(base,latest,util.clean(r.doc));
-        if(merged&&!editing()){base=util.clean(r.doc);revision=r.revision;root.collabApply(merged);checkpoint();status("รวมการเปลี่ยนแปลงแล้ว · รอบันทึก");return}
+        const remote=receivedDoc(r);if(!remote)throw Error("ไม่ได้รับข้อมูลล่าสุด");const latest=util.clean(current()),merged=util.merge(base,latest,remote);
+        if(merged&&!editing()){base=remote;revision=r.revision;root.collabApply(merged);checkpoint();status("รวมการเปลี่ยนแปลงแล้ว · รอบันทึก");clearTimeout(debounce);debounce=setTimeout(()=>sync(),Math.max(200,saveDue-Date.now()));return}
         if(merged){status("มีการแก้ไขจากสมาชิกอื่น · คลิกพื้นที่ว่างเพื่อรวมงาน");return}
-        conflict={doc:util.clean(r.doc),revision:r.revision};status("การแก้ไขชนกัน · กดแก้ไขงานชนกัน");return;
+        conflict={doc:remote,revision:r.revision};status("การแก้ไขชนกัน · กดแก้ไขงานชนกัน");return;
       }
-      presence(r);
+      const beforeOnline=online;presence(r);if(beforeOnline!==online)schedulePoll();
       if(stopped)return;applyFiles(r);
-      if(conflict){if(r.doc)conflict={doc:util.clean(r.doc),revision:r.revision};return}
-      if(body.doc){base=local;revision=r.revision;lastSavedAt=Date.now();if(recoveredRecord){try{recovery?.removeIfUnchanged(recoveredRecord);recoveredRecord=null}catch{}}savedStatus()}
-      else if(r.doc){if(!editing()&&!changed()){base=util.clean(r.doc);revision=r.revision;root.collabApply(base);lastSavedAt=Date.now();savedStatus()}else status("มีงานใหม่ · คลิกพื้นที่ว่างเพื่ออัปเดต")}
+      if(conflict){const remote=receivedDoc(r);if(remote)conflict={doc:remote,revision:r.revision};return}
+      if(body.delta!==undefined&&!r.acceptedDelta){if(r.deltaVersion!==1){deltaEnabled=false;status("กำลังปรับการเชื่อมต่อเพื่อบันทึกใหม่");clearTimeout(debounce);debounce=setTimeout(()=>sync(),250);return}throw Error("เซิร์ฟเวอร์ยังไม่ยืนยันการบันทึก")}
+      if(sent){base=local;revision=r.revision;lastSavedAt=Date.now();if(recoveredRecord){try{recovery?.removeIfUnchanged(recoveredRecord);recoveredRecord=null}catch{}}savedStatus()}
+      else if(r.doc||r.deltas){const remote=receivedDoc(r);if(!editing()&&!changed()){base=remote;revision=r.revision;root.collabApply(base);lastSavedAt=Date.now();savedStatus()}else status("มีงานใหม่ · คลิกพื้นที่ว่างเพื่ออัปเดต")}
       else if(dirty)status("รอบันทึก…"+(draftProblem?" · พื้นที่กู้คืนไม่เพียงพอ":""));else savedStatus();
     }catch(e){syncProblem=e.message;if([401,404,410].includes(e.status))stop(e.message);else{checkpoint();status("บันทึกคลาวด์ยังไม่สำเร็จ · "+e.message+(recovery&&!draftProblem&&changed()?" · มีฉบับกู้คืนในเครื่อง":""))}}finally{busy=false}
   }
   function applyFiles(r){if(Array.isArray(r.files)){fileRevision=r.fileRevision||0;root.collabSetFiles?.(r.files)}}
   root.flushProjectCollab=async()=>{
     if(stopped||!base)throw Error("ยังไม่ได้เปิดโปรเจกต์");
-    document.querySelector("[contenteditable=true]")?.blur();await root.flushCanvas?.();checkpoint();await sync();if(changed()&&!conflict&&!stopped)await sync();if(changed()||conflict||stopped||syncProblem)throw Error(syncProblem||"ยังมีงานที่ไม่ได้บันทึก กรุณารอหรือแก้ไขงานชนกันก่อน");savedStatus();
+    document.querySelector("[contenteditable=true]")?.blur();await root.flushCanvas?.();checkpoint();await sync(true);if(changed()&&!conflict&&!stopped)await sync(true);if(changed()||conflict||stopped||syncProblem)throw Error(syncProblem||"ยังมีงานที่ไม่ได้บันทึก กรุณารอหรือแก้ไขงานชนกันก่อน");savedStatus();
   };
   root.saveProjectNow=async()=>{status("กำลังบันทึก…");try{await root.flushProjectCollab();return true}catch(e){status("ยังบันทึกไม่สำเร็จ · "+e.message);return false}};
   root.downloadCollab=async()=>{

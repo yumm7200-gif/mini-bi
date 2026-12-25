@@ -5,6 +5,16 @@ const snapshot={version:1,size:[1280,720],bg:'#fff',pages:[{items:[{t:'text',id:
 const owner='owner1',records=new Map(),projects=new Map(),calls=[],routes=new Map();
 let now=Date.now();
 const safeMeta=r=>({mode:r.snapshot?.kind==="mini-bi-collab-v1"?"edit":"view",id:r.id,title:r.title,created_at:r.created_at,requires_password:r.requires_password,expires_at:r.expires_at,revoked_at:r.revoked_at});
+function applySqlMutation(doc,q,args,start){
+  const next=structuredClone(doc);
+  for(let i=start;i<args.length;){
+    const path=args[i],param=i+1;i++;
+    const parent=path.slice(0,-1).reduce((v,k)=>v[k],next),key=path.at(-1);
+    if(q.includes(" #- $"+param+"::text[]"))delete parent[key];
+    else parent[key]=JSON.parse(args[i++]);
+  }
+  return next;
+}
 const db={query:async(q,args=[])=>{
   calls.push({q,args});const row=records.get(args[0]);
   if(q.startsWith('SELECT 1 FROM app.presentation_shares')||/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(q))return {rows:[]};
@@ -14,16 +24,18 @@ const db={query:async(q,args=[])=>{
   if(q.startsWith("SELECT name,data->>"))return {rows:[...projects].filter(([k])=>k.startsWith(args[0]+":"+args[1])).map(([k,v])=>({name:k.slice(String(args[0]).length+1),title:v.data.title,updated_at:v.updated_at,pages:v.data.doc.pages.length}))};
   if(q.startsWith("SELECT data->>'title'"))return {rows:project?[{title:project.data.title}]:[]};
   if(q.startsWith("SELECT data->>'kind'"))return {rows:project?[{kind:project.data.kind}]:[]};
+  if(q.startsWith("SELECT (data - 'doc' - 'files')")){if(!project)return {rows:[]};const data=structuredClone(project.data);if(data.revision===args[2]&&!args[4])delete data.doc;if((data.fileRevision||0)===args[3])delete data.files;return {rows:[{data,db_now:new Date(now)}]}}
+  if(q.startsWith("SELECT octet_length((CASE WHEN")){const data={...project.data};delete data.presence;if(args[2])delete data.doc;return {rows:[{bytes:Buffer.byteLength(JSON.stringify(data))}]}}
   if(q.startsWith("SELECT data FROM app.projects")||q.startsWith("SELECT data,clock_timestamp() AS db_now FROM app.projects"))return {rows:project?[{data:structuredClone(project.data),db_now:new Date(now)}]:[]};
-  if(q.startsWith("UPDATE app.projects SET data=")){if(!project)return {rows:[]};project.data=JSON.parse(args[2]);if(args[3]!==false)project.version++;return {rows:[{name:args[1]}]}}
+  if(q.startsWith("UPDATE app.projects SET data=")){if(!project)return {rows:[]};if(q.startsWith("UPDATE app.projects SET data=$3")){project.data=JSON.parse(args[2]);if(args[3]!==false)project.version++}else{project.data=applySqlMutation(project.data,q,args,3);if(args[2])project.version++}return {rows:[{name:args[1]}]}}
   if(q.startsWith("SELECT id FROM app.presentation_shares"))return {rows:row&&active(row,now)?[{id:row.id}]:[]};
   if(q.startsWith('INSERT INTO')){const [id,owner_id,title,serialized,requires_password,password_salt,password_hash,secs]=args,r={id,owner_id,title,snapshot:JSON.parse(serialized),requires_password,password_salt,password_hash,created_at:new Date(now),expires_at:secs===null?null:new Date(now+secs*1000),revoked_at:null,failed_attempts:0,attempt_started_at:null,locked_until:null};records.set(id,r);return {rows:[safeMeta(r)]}}
   if(q.includes('WHERE owner_id=$1 ORDER BY'))return {rows:[...records.values()].filter(r=>r.owner_id===args[0]).map(safeMeta)};
   if(q.startsWith('UPDATE')&&q.includes('revoked_at=COALESCE')){const r=records.get(args[1]);if(!r||r.owner_id!==args[0])return {rows:[]};r.revoked_at=new Date(now);if(r.snapshot?.kind!=="mini-bi-collab-v1")r.snapshot=null;r.password_salt=r.password_hash=null;return {rows:[safeMeta(r)]}}
-  if(q.startsWith("UPDATE app.presentation_shares SET snapshot=$2")){if(!row||!active(row,now))return {rows:[]};row.snapshot=JSON.parse(args[1]);return {rows:[{id:row.id}]}}
+  if(q.startsWith("UPDATE app.presentation_shares SET snapshot=")){if(!row||!active(row,now))return {rows:[]};row.snapshot=q.startsWith("UPDATE app.presentation_shares SET snapshot=$2")?JSON.parse(args[1]):applySqlMutation(row.snapshot,q,args,1);return {rows:[{id:row.id}]}}
   if(q.startsWith("SELECT title,snapshot"))return {rows:row?.owner_id===args[1]?[{title:row.title,snapshot:row.snapshot}]:[]};
   if(q.startsWith('SELECT snapshot'))return {rows:row&&active(row,now)?[{snapshot:row.snapshot}]:[]};
-  if(q.includes('FOR UPDATE'))return {rows:row?[{...safeMeta(row),owner_id:row.owner_id,snapshot:row.snapshot,password_hash:row.password_hash,password_salt:row.password_salt,failed_attempts:row.failed_attempts,attempt_started_at:row.attempt_started_at,locked_until:row.locked_until,db_now:new Date(now)}]:[]};
+  if(q.includes('FOR UPDATE'))return {rows:row?[{...safeMeta(row),owner_id:row.owner_id,snapshot:structuredClone(row.snapshot),password_hash:row.password_hash,password_salt:row.password_salt,failed_attempts:row.failed_attempts,attempt_started_at:row.attempt_started_at,locked_until:row.locked_until,db_now:new Date(now)}]:[]};
   if(q.includes('clock_timestamp() AS db_now'))return {rows:row?[{...safeMeta(row),...(q.includes("AS project_id")?{owner_id:row.owner_id,project_id:row.snapshot?.projectId}:{}),db_now:new Date(now)}]:[]};
   if(q.includes('failed_attempts=$2')){Object.assign(row,{failed_attempts:args[1],attempt_started_at:args[2],locked_until:args[3]});return {rows:[]}}
   if(q.includes('failed_attempts=0')){Object.assign(row,{failed_attempts:0,attempt_started_at:null,locked_until:null});return {rows:[]}}
@@ -97,16 +109,43 @@ async function invoke(method,route,{id,body,userId=owner}={}){const out={code:20
   assert.equal((await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,doc:guestDoc}})).body.revision,2);
   const ownerRead=await invoke("POST","/api/canvas-projects/:id/sync",{id:pid,body:ownerBody});
   assert.equal(ownerRead.body.doc.pages[0].items[0].text,"edited by guest");
+  // Negotiated Delta Sync sends only changed fields to Neon and other clients.
+  const delta=require("../api/collab-delta"),nextDoc=structuredClone(guestDoc);nextDoc.pages[0].items[1].x=99;
+  assert.equal(ownerOpen.body.deltaVersion,1);
+  const deltaOwner={...ownerBody,revision:2,deltaVersion:1},deltaGuest={...guestBody,revision:2,deltaVersion:1};
+  const nCalls=calls.length,patch=delta.diff(guestDoc,nextDoc);
+  const deltaSaved=await invoke("POST","/api/canvas-projects/:id/sync",{id:pid,body:{...deltaOwner,delta:patch}});
+  assert.equal(deltaSaved.code,200);assert.equal(deltaSaved.body.acceptedDelta,true);assert.equal(deltaSaved.body.revision,3);
+  const write=calls.slice(nCalls).find(c=>c.q.startsWith("UPDATE app.projects SET data="));
+  assert(write.q.includes("jsonb_set"));assert(write.args.some(a=>Array.isArray(a)&&a.join(".")==="doc.pages.0.items.1.x"));
+  assert(!JSON.stringify(write.args).includes("used.csv"));assert(!JSON.stringify(write.args).includes("edited by guest"));
+  const remoteDelta=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:deltaGuest});
+  assert.equal(remoteDelta.body.doc,undefined);assert.equal(remoteDelta.body.files,undefined);assert.equal(remoteDelta.body.deltas.length,1);
+  assert.deepEqual(delta.apply(guestDoc,remoteDelta.body.deltas[0].delta),nextDoc);
+  const nIdle=calls.length;
+  const idle=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...deltaGuest,revision:3}});
+  assert.equal(idle.body.revision,3);assert(!calls.slice(nIdle).some(c=>c.q.startsWith("UPDATE app.projects")));assert(calls.slice(nIdle).some(c=>c.q.startsWith("SELECT (data - 'doc' - 'files')")));
+  const staleDelta=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...deltaGuest,delta:patch}});
+  assert.equal(staleDelta.code,409);assert.equal(staleDelta.body.reason,"version");assert.equal(staleDelta.body.deltas.length,1);
+  const invalidDelta=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...deltaGuest,revision:3,delta:{v:1,pages:[{index:0,items:[{id:"missing",remove:true}]}]}}});
+  assert.equal(invalidDelta.code,400);
+  const lockOwner=await invoke("POST","/api/canvas-projects/:id/sync",{id:pid,body:{...deltaOwner,revision:3,selected:["y"]}});assert.equal(lockOwner.code,200);
+  const blocked=structuredClone(nextDoc);blocked.pages[0].items[1].x=101;
+  const lockedDelta=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...deltaGuest,revision:3,delta:delta.diff(nextDoc,blocked)}});
+  assert.equal(lockedDelta.code,409);assert.equal(lockedDelta.body.reason,"locked");
+  await invoke("POST","/api/canvas-projects/:id/sync",{id:pid,body:{...deltaOwner,revision:3,selected:[]}});
+  const fallback=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...deltaGuest,forceFull:true}});
+  assert.equal(fallback.body.deltas,undefined);assert.deepEqual(fallback.body.doc,nextDoc);
   const secondGuest=await invoke("POST","/api/collab/:id/open",{id:link2.body.id,userId:"alice",body:{clientId:ca}});
   assert.equal(secondGuest.body.doc.pages[0].items[0].text,"edited by guest");
-  const download=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:2,download:true}});
+  const download=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:3,download:true}});
   assert.equal(download.body.download.kind,"mini-bi-canvas-project-v1");assert.equal(download.body.download.doc.pages[0].items[0].text,"edited by guest");assert.equal(download.body.download.files[0].name,"used.csv");
   assert.equal((await invoke("POST","/api/canvas-projects/:id/files",{id:pid,userId:"bob",body:{files:[{name:"new.csv",rows:[{x:1}]}]}})).code,410);
   assert.equal((await invoke("POST","/api/canvas-projects/:id/files",{id:pid,body:{files:[{name:"new.csv",rows:[{x:1}]}]}})).code,200);
-  const afterData=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:2,fileRevision:0}});
-  assert.equal(afterData.body.files.length,2);assert.equal(afterData.body.revision,3);
+  const afterData=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:3,fileRevision:0,deltaVersion:1}});
+  assert.equal(afterData.body.files.length,2);assert.equal(afterData.body.revision,4);assert(afterData.body.doc);assert.equal(afterData.body.deltas,undefined);
   await invoke("DELETE","/api/shares/:id",{id:link1.body.id});
-  assert.equal((await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:3,download:true}})).code,410);
+  assert.equal((await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:4,download:true}})).code,410);
   const ownerReopen=await invoke("POST","/api/canvas-projects/:id/open",{id:pid,body:{clientId:ca}});
   assert.equal(ownerReopen.body.doc.pages[0].items[0].text,"edited by guest");assert.equal(ownerReopen.body.files.length,2);
   assert.equal((await invoke("POST","/api/collab/:id/open",{id:link2.body.id,userId:"alice",body:{clientId:ca}})).code,200);

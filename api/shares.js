@@ -1,6 +1,7 @@
 /* Public read-only presentation links. All credentials and snapshots remain
    server-side until a currently valid link has been opened successfully. */
 const crypto = require("node:crypto");
+const deltaSync=require("./collab-delta");
 const {validPrivate,filterPage,publicSnapshot}=require("./slicer-share");
 const sessionKey=process.env.SHARE_SESSION_SECRET||crypto.randomBytes(32);
 function shareToken(id,expires){const end=Math.min(Date.now()+12*3600000,expires?new Date(expires).getTime():Infinity),body=Buffer.from(JSON.stringify([id,end])).toString("base64url");return body+"."+crypto.createHmac("sha256",sessionKey).update(body).digest("base64url")}
@@ -59,8 +60,32 @@ function changedObjects(a,b){
   const map=d=>new Map(d.pages.flatMap((p,index)=>p.items.map((it,i)=>[it.id,stable([index,i,it])])));
   const x=map(a),y=map(b);return [...new Set([...x.keys(),...y.keys()])].filter(k=>x.get(k)!==y.get(k));
 }
+// Short-lived in-memory transport buffer, not user history. A cold instance or
+// missing revision falls back to a full authorized snapshot.
+function deltaJournal(){
+  let records=[],bytes=0;
+  const evict=()=>{const now=Date.now();while(records.length&&(records[0].at<now-90000||records.length>128||bytes>4*1024*1024)){bytes-=records.shift().bytes}};
+  const timer=setInterval(evict,30000);timer.unref?.();
+  return {
+    add(scope,from,to,delta){const size=Buffer.byteLength(JSON.stringify(delta),"utf8");if(size>4*1024*1024)return;records.push({scope,from,to,delta,bytes:size,at:Date.now()});bytes+=size;evict()},
+    chain(scope,from,to){evict();if(!Number.isSafeInteger(from)||from<1||from>=to)return null;const out=[];let size=0;while(from<to){const r=records.find(x=>x.scope===scope&&x.from===from&&x.to===from+1);if(!r)return null;size+=r.bytes;if(size>4*1024*1024)return null;out.push({from:r.from,to:r.to,delta:r.delta});from=r.to}return from===to?out:null}
+  };
+}
+// Use parameterized JSONB paths; no raw path or value is interpolated into SQL.
+// A structural change may replace one array; prevent a large number of nested
+// jsonb_set calls by falling back to the document field (never source files).
+function jsonbMutation(column,args,operations,doc){
+  if(operations.length>16)operations=[{path:["doc"],value:doc},...operations.filter(op=>op.path[0]!=="doc")];
+  let expression=column;
+  for(const op of operations){
+    args.push(op.path);const p="$"+args.length+"::text[]";
+    if(op.remove)expression="("+expression+" #- "+p+")";
+    else{args.push(JSON.stringify(op.value));expression="jsonb_set("+expression+","+p+",$"+args.length+"::jsonb,true)"}
+  }
+  return expression;
+}
 function setupShares(app,db,guard){
-  let ready;
+  let ready;const journal=deltaJournal();
   // The production runtime role has DML privileges only. The additive schema
   // migration in share-schema.sql runs once as the database owner.
   const ensure=()=>ready||=(db.query("SELECT 1 FROM app.presentation_shares LIMIT 0").catch(e=>{ready=null;throw e}));
@@ -203,37 +228,84 @@ function setupShares(app,db,guard){
       const bound=row.snapshot.projectId;
       let work=row.snapshot;
       if(bound){
-        const {rows:[p]}=await client.query("SELECT data,clock_timestamp() AS db_now FROM app.projects WHERE user_id=$1 AND name=$2 FOR UPDATE",[row.owner_id,projectKey(bound)]);
+        // Unchanged heartbeat reads just metadata and leases. Load the document
+        // on changed revision, and source files only when their revision changes.
+        const projected=!open&&b.download!==true;
+        const query=projected
+          ?"SELECT (data - 'doc' - 'files') || CASE WHEN $5::boolean OR (data->>'revision')::bigint IS DISTINCT FROM $3::bigint THEN jsonb_build_object('doc',data->'doc') ELSE '{}'::jsonb END || CASE WHEN COALESCE((data->>'fileRevision')::bigint,0) IS DISTINCT FROM $4::bigint THEN jsonb_build_object('files',data->'files') ELSE '{}'::jsonb END AS data,clock_timestamp() AS db_now FROM app.projects WHERE user_id=$1 AND name=$2 FOR UPDATE"
+          :"SELECT data,clock_timestamp() AS db_now FROM app.projects WHERE user_id=$1 AND name=$2 FOR UPDATE";
+        const args=[row.owner_id,projectKey(bound)];if(projected)args.push(Number.isSafeInteger(b.revision)?b.revision:null,Number.isSafeInteger(b.fileRevision)?b.fileRevision:0,b.doc!==undefined||b.delta!==undefined);
+        const {rows:[p]}=await client.query(query,args);
         if(p?.data?.kind!==projectKind){await client.query("ROLLBACK");return unavailable(res)}
         work=p.data;now=new Date(p.db_now).getTime();
       }
-      const presence=Object.fromEntries(Object.entries(work.presence||{}).filter(([,p])=>p.until>now));
+      const oldPresence=work.presence||{},presence=Object.fromEntries(Object.entries(oldPresence).filter(([,p])=>p.until>now));
       const member=scope;
       if(!presence[member]&&Object.keys(presence).length>=100){await client.query("ROLLBACK");return res.status(429).json({message:"ห้องทำงานเต็ม"})}
       const selected=Array.isArray(b.selected)?b.selected.filter(x=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(x)).slice(0,100):[];
       const locked=new Set(Object.entries(presence).filter(([k])=>k!==member).flatMap(([,p])=>p.selected||[]));
-      let conflict=null,edited=false;
-      if(!open&&b.doc!==undefined){
-        if(!validCollabDoc(b.doc)){await client.query("ROLLBACK");return res.status(400).json({message:"ข้อมูล Canvas ไม่ถูกต้อง"})}
+      const from=work.revision,previousDoc=work.doc,patch=b.delta!==undefined,full=b.doc!==undefined,wantsDelta=b.deltaVersion===1;
+      let conflict=null,edited=false,change=null;
+      if(!open&&(patch||full)){
+        if((patch&&full)||(patch&&(!wantsDelta||!safeTree(b.delta)))||(full&&!validCollabDoc(b.doc))){await client.query("ROLLBACK");return res.status(400).json({message:"ข้อมูล Canvas ไม่ถูกต้อง"})}
         if(b.revision!==work.revision)conflict="version";
-        else if(changedObjects(work.doc,b.doc).some(id=>locked.has(id)))conflict="locked";
-        else {work.doc=b.doc;work.revision++;edited=true}
+        else{
+          let next;
+          try{next=patch?deltaSync.apply(work.doc,b.delta):b.doc}catch{await client.query("ROLLBACK");return res.status(400).json({message:"ข้อมูลการเปลี่ยนแปลง Canvas ไม่ถูกต้อง"})}
+          if(!validCollabDoc(next)){await client.query("ROLLBACK");return res.status(400).json({message:"ข้อมูล Canvas ไม่ถูกต้อง"})}
+          if(changedObjects(work.doc,next).some(id=>locked.has(id)))conflict="locked";
+          else if(!deltaSync.same(work.doc,next)){change=deltaSync.diff(work.doc,next);work.doc=next;work.revision++;edited=true}
+        }
       }
-      presence[member]={selected:selected.filter(x=>!locked.has(x)),until:now+18000};work.presence=presence;
-      if(Buffer.byteLength(JSON.stringify(work),"utf8")>8*1024*1024){await client.query("ROLLBACK");return res.status(413).json({message:"งานร่วมกันใหญ่เกิน 8 MB"})}
+      const wanted=selected.filter(x=>!locked.has(x)),prior=presence[member];
+      // Lease lasts 35s; refresh only on selection change or when close to expiry.
+      if(!prior||!deltaSync.same(prior.selected,wanted)||prior.until-now<20000)presence[member]={selected:wanted,until:now+35000};
+      const presenceChanged=!deltaSync.same(oldPresence,presence);
+      work.presence=presence;
+      if(edited||presenceChanged){
+        let size;
+        if(bound&&(!work.doc||!work.files)){
+          // Verify the remaining stored fields in Neon, using the new document
+          // size when present, without transferring unchanged source rows.
+          const {rows:[p]}=await client.query("SELECT octet_length((CASE WHEN $3::boolean THEN data - 'presence' - 'doc' ELSE data - 'presence' END)::text) AS bytes FROM app.projects WHERE user_id=$1 AND name=$2",[row.owner_id,projectKey(bound),!!work.doc]);
+          size=Number(p?.bytes||0)+(work.doc?Buffer.byteLength(JSON.stringify(work.doc),"utf8")+8:0)+Buffer.byteLength(JSON.stringify(presence),"utf8")+16;
+        }else size=Buffer.byteLength(JSON.stringify(work),"utf8");
+        if(size>8*1024*1024){await client.query("ROLLBACK");return res.status(413).json({message:"งานร่วมกันใหญ่เกิน 8 MB"})}
+      }
+      const operations=[];
+      if(edited){
+        // Legacy clients still send full documents; diff them on the server.
+        operations.push(...deltaSync.dbChanges(previousDoc,work.doc,change));
+        // Old editors may persist a selected page; preserve their exact full document.
+        if(full&&work.doc.cur!==0)operations.push(Object.hasOwn(work.doc,"cur")?{path:["doc","cur"],value:work.doc.cur}:{path:["doc","cur"],remove:true});
+        operations.push({path:["revision"],value:work.revision});
+      }
+      if(presenceChanged)operations.push({path:["presence"],value:presence});
       if(bound){
-        // Expiry is checked again after waiting for the project lock. Revocation cannot race this transaction.
+        // Recheck revocation and expiry even when this heartbeat has no DB writes.
         if(!owner){const check=await client.query("SELECT id FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[id]);if(!check.rows.length){await client.query("ROLLBACK");return unavailable(res)}}
-        const saved=await client.query("UPDATE app.projects SET data=$3,version=version+CASE WHEN $4 THEN 1 ELSE 0 END,updated_at=CASE WHEN $4 THEN now() ELSE updated_at END WHERE user_id=$1 AND name=$2 RETURNING name",[row.owner_id,projectKey(bound),JSON.stringify(work),edited]);
-        if(!saved.rows.length){await client.query("ROLLBACK");return unavailable(res)}
+        if(operations.length){
+          const args=[row.owner_id,projectKey(bound),edited],expression=jsonbMutation("data",args,operations,work.doc);
+          const saved=await client.query("UPDATE app.projects SET data="+expression+",version=version+CASE WHEN $3 THEN 1 ELSE 0 END,updated_at=CASE WHEN $3 THEN now() ELSE updated_at END WHERE user_id=$1 AND name=$2 RETURNING name",args);
+          if(!saved.rows.length){await client.query("ROLLBACK");return unavailable(res)}
+        }
       }else{
-        const saved=await client.query("UPDATE app.presentation_shares SET snapshot=$2 WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) RETURNING id",[id,JSON.stringify(work)]);
-        if(!saved.rows.length){await client.query("ROLLBACK");return unavailable(res)}
+        const check=await client.query("SELECT id FROM app.presentation_shares WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())",[id]);if(!check.rows.length){await client.query("ROLLBACK");return unavailable(res)}
+        if(operations.length){
+          const args=[id],expression=jsonbMutation("snapshot",args,operations,work.doc);
+          const saved=await client.query("UPDATE app.presentation_shares SET snapshot="+expression+" WHERE id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) RETURNING id",args);
+          if(!saved.rows.length){await client.query("ROLLBACK");return unavailable(res)}
+        }
       }
       await client.query("COMMIT");
-      const result={revision:work.revision,fileRevision:work.fileRevision||0,online:Object.keys(presence).length,locked:[...locked],expiresAt:row.expires_at};
+      const journalKey=bound?"project:"+String(row.owner_id)+":"+bound:"share:"+id;
+      if(edited)journal.add(journalKey,from,work.revision,change);
+      const result={revision:work.revision,fileRevision:work.fileRevision||0,online:Object.keys(presence).length,locked:[...locked],expiresAt:row.expires_at,deltaVersion:1,...(patch&&!conflict&&!open?{acceptedDelta:true}:{})};
       if(open){result.doc=work.doc;result.files=work.files;result.title=work.title||row.title;result.token=shareToken(scope,row.expires_at)}
-      else if(conflict||b.revision!==work.revision&&!b.doc)result.doc=work.doc;
+      else if(conflict||b.revision!==work.revision&&!patch&&!full){
+        const chain=wantsDelta&&!b.forceFull?journal.chain(journalKey,b.revision,work.revision):null;
+        if(chain)result.deltas=chain;else result.doc=work.doc;
+      }
       if(!open&&(work.fileRevision||0)!==(b.fileRevision||0))result.files=work.files;
       if(b.download===true&&!conflict){result.download=projectExport({...work,title:work.title||row.title})}
       if(conflict)return res.status(409).json({...result,reason:conflict,message:conflict==="locked"?"วัตถุกำลังถูกแก้ไขโดยสมาชิกอื่น":"มีงานฉบับใหม่"});
@@ -265,4 +337,4 @@ function setupShares(app,db,guard){
     try{res.json({updates:filterPage(row.snapshot,b.page,b.selections)})}catch{return res.status(400).json({message:"ตัวกรอง Slicer ไม่ถูกต้องหรือไม่สามารถคำนวณได้"})}
   }));
 }
-module.exports={PROJECT_PREFIX,validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
+module.exports={deltaJournal,jsonbMutation,PROJECT_PREFIX,validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
