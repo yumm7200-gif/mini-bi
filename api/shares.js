@@ -174,9 +174,9 @@ function setupShares(app,db,guard){
   app.use("/api/collab",guard);
   app.get("/api/collab/:id",route(async(req,res)=>{
     if(!ID.test(req.params.id))return unavailable(res);
-    const {rows:[row]}=await db.query(`SELECT ${columns},clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1`,[req.params.id]);
+    const {rows:[row]}=await db.query(`SELECT ${columns},owner_id,snapshot->>'projectId' AS project_id,clock_timestamp() AS db_now FROM app.presentation_shares WHERE id=$1`,[req.params.id]);
     if(!active(row,row?new Date(row.db_now).getTime():Date.now())||row.mode!=="edit")return unavailable(res);
-    res.json({mode:"edit",requiresPassword:row.requires_password,expiresAt:row.expires_at});
+    res.json({mode:"edit",requiresPassword:row.requires_password,expiresAt:row.expires_at,...(String(row.owner_id)===String(req.userId)&&validProjectId(row.project_id)?{ownerProjectId:row.project_id}:{})});
   }));
   const collaboration=async(req,res,open,owner=false)=>{
     const id=req.params.id,b=req.body||{},clientId=b.clientId;

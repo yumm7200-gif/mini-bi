@@ -46,7 +46,7 @@ async function create(payload,suggested,{share=false,beforeSave}={}){
     document.body.append(dialog);dialog.showModal();input.focus();input.select();
   });
 }
-window.createCanvasProject=(payload,title,options={})=>create(payload,title,{...options,beforeSave:()=>window.flushCanvas?.()});
+window.createCanvasProject=(payload,title,options={})=>{if(window.canvasProjectOwner&&window.canvasProjectId&&!options.asCopy)return window.flushProjectCollab?.().then(()=>true);return create(payload,title,{...options,beforeSave:()=>window.flushCanvas?.()})};
 window.openProjectLibrary=async()=>{try{await window.flushCanvas?.();location.assign(path)}catch(e){alert(e.message)}};
 window.importCanvasProjectFile=async file=>{
   if(!file)return;

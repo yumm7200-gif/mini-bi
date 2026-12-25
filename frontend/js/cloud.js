@@ -110,6 +110,7 @@ async function push(interactive=false){
 }
 const sync=(interactive=false)=>busy||=(token()?push(interactive):Promise.resolve(false)).catch(e=>{lastProblem=e.message;state.textContent="☁ "+e.message;return false}).finally(()=>busy=null);
 async function manualSync(){if(busy)await busy;return sync(true)}
+window.mbSaveNow=async()=>{if(!await manualSync())throw Error(lastProblem||"ยังบันทึกงานขึ้นคลาวด์ไม่ได้");return true};
 function gate(){location.replace("/login.html")}
 async function flushForNavigation(){
   if(current){clearTimeout(timer);if(!await save())throw Error("บันทึกไฟล์ในเครื่องไม่สำเร็จ")}

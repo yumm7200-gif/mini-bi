@@ -24,7 +24,7 @@ const db={query:async(q,args=[])=>{
   if(q.startsWith("SELECT title,snapshot"))return {rows:row?.owner_id===args[1]?[{title:row.title,snapshot:row.snapshot}]:[]};
   if(q.startsWith('SELECT snapshot'))return {rows:row&&active(row,now)?[{snapshot:row.snapshot}]:[]};
   if(q.includes('FOR UPDATE'))return {rows:row?[{...safeMeta(row),owner_id:row.owner_id,snapshot:row.snapshot,password_hash:row.password_hash,password_salt:row.password_salt,failed_attempts:row.failed_attempts,attempt_started_at:row.attempt_started_at,locked_until:row.locked_until,db_now:new Date(now)}]:[]};
-  if(q.includes('clock_timestamp() AS db_now'))return {rows:row?[{...safeMeta(row),db_now:new Date(now)}]:[]};
+  if(q.includes('clock_timestamp() AS db_now'))return {rows:row?[{...safeMeta(row),...(q.includes("AS project_id")?{owner_id:row.owner_id,project_id:row.snapshot?.projectId}:{}),db_now:new Date(now)}]:[]};
   if(q.includes('failed_attempts=$2')){Object.assign(row,{failed_attempts:args[1],attempt_started_at:args[2],locked_until:args[3]});return {rows:[]}}
   if(q.includes('failed_attempts=0')){Object.assign(row,{failed_attempts:0,attempt_started_at:null,locked_until:null});return {rows:[]}}
   throw Error(q)
@@ -83,6 +83,10 @@ async function invoke(method,route,{id,body,userId=owner}={}){const out={code:20
   const link1=await makeLink(owner),link2=await makeLink(owner);
   assert.equal(link1.code,201);assert.equal(link2.code,201);
   assert.equal(records.get(link1.body.id).snapshot.doc,undefined);assert.equal(records.get(link1.body.id).snapshot.projectId,pid);
+  const ownerMeta=await invoke("GET","/api/collab/:id",{id:link1.body.id}),guestMeta=await invoke("GET","/api/collab/:id",{id:link1.body.id,userId:"bob"});
+  assert.equal(ownerMeta.body.ownerProjectId,pid);assert.equal(guestMeta.body.ownerProjectId,undefined);
+  for(const meta of [ownerMeta,guestMeta]){assert.equal(meta.body.owner_id,undefined);assert.equal(meta.body.snapshot,undefined);assert.equal(meta.body.project_id,undefined)}
+  assert.equal((await invoke("GET","/api/collab/:id",{id:eid})).code,410);
   const ownerOpen=await invoke("POST","/api/canvas-projects/:id/open",{id:pid,body:{clientId:ca}}),
     guestOpen=await invoke("POST","/api/collab/:id/open",{id:link1.body.id,userId:"bob",body:{clientId:cb}});
   assert.equal(ownerOpen.code,200);assert.equal(guestOpen.code,200);assert.equal(guestOpen.body.online,2);

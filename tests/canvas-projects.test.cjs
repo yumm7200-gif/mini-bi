@@ -94,3 +94,22 @@ test("save project modal supports cancel, validation, retry and continuation to 
   assert(read("frontend/js/share.js").includes('{share:true}'));
   assert(read("frontend/js/collab.js").includes('root.openProjectPresentationShare?.("edit")'));
 });
+
+test("sharing an existing owner project never creates another project or opens its guest link",async()=>{
+  const vm=require("node:vm"),nodes=[],requests=[];
+  function mockNode(tag){
+    const n={tag,children:[],value:"",open:false,append(...c){this.children.push(...c)},replaceChildren(...c){this.children=c},setAttribute(){},addEventListener(){},showModal(){this.open=true},close(){this.open=false},focus(){},select(){}};nodes.push(n);return n
+  }
+  const pid="c".repeat(48),shared="d".repeat(48);let flushed=0,newProjects=0;
+  const window={canvasProjectOwner:true,canvasProjectId:pid,flushProjectCollab:async()=>{flushed++},createCanvasProject:async()=>{newProjects++},collabFiles:()=>[{name:"sales.csv"}]};
+  const location={pathname:"/canvas/project",origin:"https://mini-bi.example",assign(){throw Error("unexpected navigation")},replace(){throw Error("unexpected navigation")}};
+  const document={createElement:mockNode,body:mockNode("body"),getElementById:()=>null};
+  vm.runInNewContext(read("frontend/js/share.js"),{document,window,location,URL,localStorage:{getItem:()=>"session"},confirm:()=>true,setTimeout:fn=>fn(),fetch:async(path,options)=>{if(options.method==="POST")requests.push(JSON.parse(options.body));return {ok:true,json:async()=>options.method==="POST"?{id:shared,mode:"edit",expiresAt:null}:{shares:[]}}}});
+  window.openPresentationShare({title:"Saved project",build:()=>{},buildCollab:()=>{},initialMode:"edit"});
+  const form=nodes.find(n=>n.tag==="form"),result=nodes.find(n=>n.className==="share-result");
+  assert.equal(nodes.find(n=>n.ariaLabel==="ประเภทการแชร์").value,"edit");
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(flushed,1);assert.equal(newProjects,0);assert.equal(requests.length,1);assert.equal(requests[0].projectId,pid);
+  assert.equal(result.children[0].value,"https://mini-bi.example/collab?id="+shared);
+  assert.equal(result.children.some(n=>n.tag==="a"),false);assert.equal(result.children.at(-1).textContent,"เสร็จสิ้น");
+});
