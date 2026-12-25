@@ -53,6 +53,10 @@ async function flush(){
 }
 async function navigate(url){try{await flush();location.assign(url)}catch(e){BIDialog.alert(e.message)}}
 window.openWorkspaceCanvas=()=>navigate("/canvas/project?id="+encodeURIComponent(id));
+if(ownerCanvas)window.openProjectWorkspaceView=slug=>{
+ if(!validId.test(id||"")||!["report","table","model","dax","tmdl"].includes(slug))return;
+ return navigate("/"+slug+"?project="+encodeURIComponent(id));
+};
 window.workspaceSendTable=async spec=>{try{await flush();sessionStorage.setItem("bi-project-table-handoff",JSON.stringify({user,id,spec}));location.assign("/canvas/project?id="+encodeURIComponent(id))}catch(e){BIDialog.alert(e.message)}};
 async function selectFile(name){
  if(working)return;
@@ -140,7 +144,7 @@ async function init(){
  try{
   const data=await request("/workspace");files=data.files;revision=data.revision;title=data.title;pinned=data.pinned;
   mount();$("welcome").hidden=true;$("app").hidden=false;
-  if(files.length){await load(clone(files[0].rows),files[0].name);selected=files[0].name}else document.documentElement.classList.add("pw-empty");
+  if(files.length){await load(clone(files[0].rows),files[0].name);selected=files[0].name}else {document.documentElement.classList.add("pw-empty");window.openView?.(window.getRoute?.()||"report",false)}
   document.title="Mini BI — "+title;window.finishProjectOpening?.();
  }catch(e){if(e.status===401){location.replace("/login.html?project="+encodeURIComponent(id)+"&view=report");return}fail(e.message)}
 }
