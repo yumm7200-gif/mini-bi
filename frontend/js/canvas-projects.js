@@ -105,5 +105,5 @@ function render(){
   status.hidden=visible.length>0||!empty.hidden;status.textContent=status.hidden?"":"ไม่พบโปรเจกต์ที่ค้นหา";
 }
 search.oninput=render;sort.onchange=render;
-render();request().then(r=>{projects=Array.isArray(r.projects)?r.projects:[];loaded=true;render()}).catch(e=>{problem=e.message;render()});
+render();window.finishProjectOpening?.();request().then(r=>{projects=Array.isArray(r.projects)?r.projects:[];loaded=true;render()}).catch(e=>{problem=e.message;render()});
 })();

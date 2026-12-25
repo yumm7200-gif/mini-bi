@@ -2,8 +2,8 @@
 (function(root,factory){
   const util=factory();if(typeof module==="object"&&module.exports){module.exports=util;return}
   root.BICollab=util;
-  const owner=location.pathname==="/canvas/project",id=new URLSearchParams(location.search).get("id");
-  if(location.pathname!=="/collab"&&(!owner||!id))return;
+  const params=new URLSearchParams(location.search),owner=location.pathname==="/canvas/project",id=params.get("id");
+  if(location.pathname!=="/collab"&&(!owner||!params.has("id")))return;
   const API="https://mini-bi.onrender.com/api/"+(owner?"canvas-projects/":"collab/");
   root.canvasProjectOwner=owner;root.canvasProjectId=owner?id:null;
   const session=localStorage.getItem("mbToken"),clientId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
@@ -119,11 +119,11 @@
   }
   function showGate(title,message){
     gate.hidden=false;gate.replaceChildren();const card=node("section");card.className="wcard";
-    card.append(node("h2",title),node("p",message));gate.append(card);return card;
+    card.append(node("h2",title),node("p",message));gate.append(card);root.finishProjectOpening?.();return card;
   }
   function stop(message){
     stopped=true;clearTimeout(timer);clearTimeout(expiryTimer);clearTimeout(debounce);clearTimeout(lockTimer);clearTimeout(reconnectTimer);clearTimeout(liveSendTimer);clearTimeout(previewTimer);socket?.close();clearRequests();livePeers=[];paintPeers();token="";base=null;conflict=null;selected=[];locked.clear();root.collabClear?.();app.hidden=true;
-    const card=showGate("ไม่สามารถเข้าถึงงานร่วมกัน",message);const a=node("a","กลับ Mini BI");a.href=owner?"/canvas/project":"/";card.append(a);
+    const card=showGate(owner?"ไม่สามารถเปิดโปรเจกต์":"ไม่สามารถเข้าถึงงานร่วมกัน",message);const a=node("a",owner?"กลับรายการโปรเจกต์":"กลับ Mini BI");a.href=owner?"/canvas/project":"/";card.append(a);
   }
   async function api(suffix,body){
     if(!accountOk())throw Object.assign(Error("กรุณาเข้าสู่ระบบใหม่"),{status:401});
@@ -133,7 +133,7 @@
     if(!r.ok)throw Object.assign(Error(data.message||"เชื่อมต่อไม่สำเร็จ"),{status:r.status,data});return data;
   }
   function login(){
-    const card=showGate("เข้าสู่ระบบเพื่อแก้ไขร่วมกัน","ใช้บัญชี Mini BI ของคุณเองเพื่อเปิดงานที่ได้รับแชร์");
+    const card=showGate(owner?"เข้าสู่ระบบเพื่อเปิดโปรเจกต์":"เข้าสู่ระบบเพื่อแก้ไขร่วมกัน",owner?"เข้าสู่ระบบด้วยบัญชีเจ้าของโปรเจกต์":"ใช้บัญชี Mini BI ของคุณเองเพื่อเปิดงานที่ได้รับแชร์");
     const a=node("a","เข้าสู่ระบบ");a.className="btn-primary";a.href="/login.html?"+(owner?"project":"collab")+"="+encodeURIComponent(id);card.append(a);
   }
   function expiry(at){clearTimeout(expiryTimer);if(!at)return;const ms=new Date(at).getTime()-Date.now();if(ms<=0)return stop("ลิงก์หมดอายุแล้ว");expiryTimer=setTimeout(()=>expiry(at),Math.min(ms,2147483647))}
@@ -144,7 +144,7 @@
   async function start(password){
     if(opening)return;opening=true;
     try{
-      const r=await api("/open",{clientId,password});token=r.token;revision=r.revision;fileRevision=r.fileRevision||0;base=util.clean(r.doc);root.canvasProjectTitle=r.title||"งานนำเสนอ";root.openCollabCanvas(base,r.files);document.title="Mini BI — "+(r.title||"งานร่วมกัน");presence(r);lastSavedAt=Date.now();status("เปิดฉบับที่บันทึกบนคลาวด์แล้ว");
+      const r=await api("/open",{clientId,password});token=r.token;revision=r.revision;fileRevision=r.fileRevision||0;base=util.clean(r.doc);root.canvasProjectTitle=r.title||"งานนำเสนอ";root.openCollabCanvas(base,r.files);root.finishProjectOpening?.();document.title="Mini BI — "+(r.title||"งานร่วมกัน");presence(r);lastSavedAt=Date.now();status("เปิดฉบับที่บันทึกบนคลาวด์แล้ว");
       const recovering=offerRecovery(r.files);if(!recovering)savedStatus();deltaEnabled=!!delta&&r.deltaVersion===1;liveMode=r.liveVersion===1&&typeof WebSocket!=="undefined"&&!!delta;durableBase=base;durableRevision=revision;if(liveMode)connectLive();schedulePoll();
       if(owner&&!recovering&&new URLSearchParams(location.search).get("share")==="edit"){
         const next=new URL(location.href);next.searchParams.delete("share");history.replaceState(null,"",next.pathname+next.search+next.hash);
@@ -157,7 +157,8 @@
     if(!/^[a-f0-9]{48}$/.test(id||""))return stop("ไม่พบลิงก์");
     if(!session)return login();
     try{
-      const meta=await api("");if(!owner&&/^[a-f0-9]{48}$/.test(meta.ownerProjectId||"")){location.replace("/canvas/project?id="+encodeURIComponent(meta.ownerProjectId));return}if(!meta.requiresPassword)return await start("");
+      if(owner)return await start("");
+      const meta=await api("");if(/^[a-f0-9]{48}$/.test(meta.ownerProjectId||"")){location.replace("/canvas/project?id="+encodeURIComponent(meta.ownerProjectId));return}if(!meta.requiresPassword)return await start("");
       const card=showGate("รหัสผ่านงานร่วมกัน","กรอกรหัสผ่านจากเจ้าของลิงก์");
       const form=node("form"),input=node("input"),submit=node("button","เปิดงาน"),message=node("p");
       input.type="password";input.required=true;input.autocomplete="current-password";input.maxLength=128;submit.type="submit";message.setAttribute("role","status");form.append(input,submit,message);card.append(form);
