@@ -87,6 +87,14 @@ function jsonbMutation(column,args,operations,doc){
 function makeLiveCollab(db){
   return require("./live-collab").createLiveCollab(db,{checkToken,validCollabDoc,changedObjects,jsonbMutation,projectPrefix:PROJECT_PREFIX,projectKind});
 }
+function updateWorkspaceFiles(files,b){
+  if(!Array.isArray(files))return null;
+  if(b.action==="remove")return typeof b.name==="string"&&files.some(f=>f.name===b.name)?files.filter(f=>f.name!==b.name):null;
+  if(b.action!=="put"||!Array.isArray(b.files)||!b.files.length||b.files.some(f=>!f||typeof f.name!=="string")||new Set(b.files.map(f=>f.name)).size!==b.files.length)return null;
+  const incoming=new Map(b.files.map(f=>[f.name,f]));
+  const next=files.map(f=>{const n=incoming.get(f.name);incoming.delete(f.name);return n||f});
+  return [...next,...incoming.values()];
+}
 function setupShares(app,db,guard,live=null){
   let ready;const journal=deltaJournal();
   // The production runtime role has DML privileges only. The additive schema
@@ -99,8 +107,8 @@ function setupShares(app,db,guard,live=null){
   const express=require("express");
   app.use("/api/canvas-projects",guard);
   app.get("/api/canvas-projects",route(async(req,res)=>{
-    const {rows}=await db.query("SELECT name,data->>'title' AS title,updated_at,jsonb_array_length(data->'doc'->'pages') AS pages FROM app.projects WHERE user_id=$1 AND left(name,length($2))=$2 AND data->>'kind'=$3 ORDER BY updated_at DESC",[req.userId,PROJECT_PREFIX,projectKind]);
-    res.json({projects:rows.map(p=>({id:p.name.slice(PROJECT_PREFIX.length),title:p.title,updatedAt:p.updated_at,pages:p.pages}))});
+    const {rows}=await db.query("SELECT name,data->>'title' AS title,updated_at,pinned,jsonb_array_length(data->'doc'->'pages') AS pages,COALESCE((SELECT jsonb_agg(f->>'name') FROM jsonb_array_elements(data->'files') f),'[]'::jsonb) AS files FROM app.projects WHERE user_id=$1 AND left(name,length($2))=$2 AND data->>'kind'=$3 ORDER BY pinned DESC,updated_at DESC",[req.userId,PROJECT_PREFIX,projectKind]);
+    res.json({projects:rows.map(p=>({id:p.name.slice(PROJECT_PREFIX.length),title:p.title,updatedAt:p.updated_at,pages:p.pages,pinned:!!p.pinned,files:p.files||[]}))});
   }));
   app.post("/api/canvas-projects",express.json({limit:"8mb"}),route(async(req,res)=>{
     const b=req.body||{},title=projectTitle(b.title);
@@ -120,6 +128,35 @@ function setupShares(app,db,guard,live=null){
     if(!validProjectId(req.params.id))return unavailable(res);
     const {rows:[p]}=await db.query("SELECT data->>'title' AS title FROM app.projects WHERE user_id=$1 AND name=$2 AND data->>'kind'=$3",[req.userId,projectKey(req.params.id),projectKind]);
     if(!p)return unavailable(res);res.json({title:p.title,requiresPassword:false});
+  }));
+  // Project metadata stays owner-scoped; renaming does not change the stable project/link ID.
+  app.post("/api/canvas-projects/:id/metadata",express.json({limit:"2kb"}),route(async(req,res)=>{
+    const id=req.params.id,b=req.body||{};
+    if(!validProjectId(id)||(!Object.hasOwn(b,"title")&&!Object.hasOwn(b,"pinned"))||(Object.hasOwn(b,"title")&&!projectTitle(b.title))||(Object.hasOwn(b,"pinned")&&typeof b.pinned!=="boolean"))return res.status(400).json({message:"ชื่อหรือสถานะปักหมุดไม่ถูกต้อง"});
+    const {rows:[p]}=await db.query("UPDATE app.projects SET data=CASE WHEN $3::text IS NULL THEN data ELSE jsonb_set(data,'{title}',to_jsonb($3::text)) END,pinned=COALESCE($4::boolean,pinned),updated_at=now() WHERE user_id=$1 AND name=$2 AND data->>'kind'=$5 RETURNING data->>'title' AS title,pinned",[req.userId,projectKey(id),Object.hasOwn(b,"title")?projectTitle(b.title):null,b.pinned??null,projectKind]);
+    if(!p)return unavailable(res);res.json(p);
+  }));
+  app.get("/api/canvas-projects/:id/workspace",route(async(req,res)=>{
+    if(!validProjectId(req.params.id))return unavailable(res);
+    const {rows:[p]}=await db.query("SELECT data->>'title' AS title,data->'files' AS files,COALESCE((data->>'fileRevision')::bigint,0) AS revision,pinned FROM app.projects WHERE user_id=$1 AND name=$2 AND data->>'kind'=$3",[req.userId,projectKey(req.params.id),projectKind]);
+    if(!p)return unavailable(res);res.json({...p,revision:Number(p.revision)});
+  }));
+  app.post("/api/canvas-projects/:id/workspace",express.json({limit:"8mb"}),route(async(req,res)=>{
+    const id=req.params.id,b=req.body||{};
+    if(!validProjectId(id)||!Number.isSafeInteger(b.revision)||b.revision<0||!["put","remove"].includes(b.action))return res.status(400).json({message:"ข้อมูลไฟล์ไม่ถูกต้อง"});
+    const release=await live?.pause(req.userId,id);let client;
+    try{
+      client=await db.connect();await client.query("BEGIN");
+      const {rows:[p]}=await client.query("SELECT data FROM app.projects WHERE user_id=$1 AND name=$2 FOR UPDATE",[req.userId,projectKey(id)]);
+      const d=p?.data;if(d?.kind!==projectKind){await client.query("ROLLBACK");return unavailable(res)}
+      if((d.fileRevision||0)!==b.revision){await client.query("ROLLBACK");return res.status(409).json({message:"ไฟล์ในโปรเจกต์เปลี่ยนจากอีกหน้าต่าง กรุณาบันทึกสำเนางานก่อนโหลดใหม่"})}
+      const files=updateWorkspaceFiles(d.files,b);
+      if(!files){await client.query("ROLLBACK");return res.status(400).json({message:"ไม่พบไฟล์ หรือไฟล์ไม่ถูกต้อง"})}
+      const next={...d,files,revision:d.revision+1,fileRevision:(d.fileRevision||0)+1};
+      if(!validCollab(next)||Buffer.byteLength(JSON.stringify(next),"utf8")>8*1024*1024){await client.query("ROLLBACK");return res.status(400).json({message:"ข้อมูลไม่ถูกต้อง หรือเกิน 20 ไฟล์ / 8 MB"})}
+      await client.query("UPDATE app.projects SET data=$3,version=version+1,updated_at=now() WHERE user_id=$1 AND name=$2",[req.userId,projectKey(id),JSON.stringify(next)]);
+      await client.query("COMMIT");res.json({revision:next.fileRevision});
+    }catch(e){await client?.query("ROLLBACK").catch(()=>{});throw e}finally{client?.release();release?.()}
   }));
   app.post("/api/canvas-projects/:id/files",express.json({limit:"8mb"}),route(async(req,res)=>{
     const id=req.params.id,files=req.body?.files;
@@ -344,4 +381,4 @@ function setupShares(app,db,guard,live=null){
     try{res.json({updates:filterPage(row.snapshot,b.page,b.selections)})}catch{return res.status(400).json({message:"ตัวกรอง Slicer ไม่ถูกต้องหรือไม่สามารถคำนวณได้"})}
   }));
 }
-module.exports={makeLiveCollab,deltaJournal,jsonbMutation,PROJECT_PREFIX,validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};
+module.exports={updateWorkspaceFiles,makeLiveCollab,deltaJournal,jsonbMutation,PROJECT_PREFIX,validCollab,validCollabDoc,changedObjects,setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,active,metadata,failedAttempt};

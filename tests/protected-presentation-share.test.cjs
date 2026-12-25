@@ -21,8 +21,9 @@ const db={query:async(q,args=[])=>{
   if(q.startsWith('SELECT count'))return {rows:[{n:0}]};
   const projectId=args[0]+":"+args[1],project=projects.get(projectId);
   if(q.startsWith("INSERT INTO app.projects")){projects.set(projectId,{data:JSON.parse(args[2]),version:1,updated_at:new Date(now)});return {rows:[]}}
-  if(q.startsWith("SELECT name,data->>"))return {rows:[...projects].filter(([k])=>k.startsWith(args[0]+":"+args[1])).map(([k,v])=>({name:k.slice(String(args[0]).length+1),title:v.data.title,updated_at:v.updated_at,pages:v.data.doc.pages.length}))};
-  if(q.startsWith("SELECT data->>'title'"))return {rows:project?[{title:project.data.title}]:[]};
+  if(q.startsWith("SELECT name,data->>"))return {rows:[...projects].filter(([k])=>k.startsWith(args[0]+":"+args[1])).map(([k,v])=>({name:k.slice(String(args[0]).length+1),title:v.data.title,updated_at:v.updated_at,pages:v.data.doc.pages.length,pinned:!!v.pinned,files:v.data.files.map(f=>f.name)}))};
+  if(q.startsWith("SELECT data->>'title'"))return {rows:project?[{title:project.data.title,files:project.data.files,revision:project.data.fileRevision||0,pinned:!!project.pinned}]:[]};
+  if(q.startsWith("UPDATE app.projects SET data=CASE WHEN $3::text")){if(!project)return {rows:[]};if(args[2]!==null)project.data.title=args[2];if(args[3]!==null)project.pinned=args[3];return {rows:[{title:project.data.title,pinned:!!project.pinned}]}};
   if(q.startsWith("SELECT data->>'kind'"))return {rows:project?[{kind:project.data.kind}]:[]};
   if(q.startsWith("SELECT (data - 'doc' - 'files')")){if(!project)return {rows:[]};const data=structuredClone(project.data);if(data.revision===args[2]&&!args[4])delete data.doc;if((data.fileRevision||0)===args[3])delete data.files;return {rows:[{data,db_now:new Date(now)}]}}
   if(q.startsWith("SELECT octet_length((CASE WHEN")){const data={...project.data};delete data.presence;if(args[2])delete data.doc;return {rows:[{bytes:Buffer.byteLength(JSON.stringify(data))}]}}
@@ -84,6 +85,22 @@ async function invoke(method,route,{id,body,userId=owner}={}){const out={code:20
   await invoke("DELETE","/api/shares/:id",{id:eid});
   assert.equal((await invoke("POST","/api/collab/:id/sync",{id:eid,body:{...bodyA,revision:2},userId:"alice"})).code,410);
   const archive=await invoke("GET","/api/shares/:id/archive",{id:eid});assert.equal(archive.code,200);assert.equal(archive.body.doc.pages[0].items[0].text,"two");
+  // Workspace siblings retain the same project and only the owner may manage them.
+  const workspaceProject=await invoke("POST","/api/canvas-projects",{body:{title:"Workspace",...collab}});
+  const wid=workspaceProject.body.id,wsroute="/api/canvas-projects/:id/workspace",mdroute="/api/canvas-projects/:id/metadata";
+  const rename=await invoke("POST",mdroute,{id:wid,body:{title:"Renamed",pinned:true}});
+  assert.equal(rename.body.title,"Renamed");assert.equal(rename.body.pinned,true);
+  assert.equal((await invoke("POST",mdroute,{id:wid,userId:"bob",body:{title:"Not allowed"}})).code,410);
+  const workspaceOpened=await invoke("GET",wsroute,{id:wid});assert.equal(workspaceOpened.body.title,"Renamed");assert.equal(workspaceOpened.body.revision,0);assert.equal(workspaceOpened.body.files[0].name,"used.csv");
+  assert.equal((await invoke("GET",wsroute,{id:wid,userId:"bob"})).code,410);
+  const put={action:"put",revision:0,files:[{name:"new.csv",rows:[{value:2}]}]};
+  assert.equal((await invoke("POST",wsroute,{id:wid,userId:"bob",body:put})).code,410);
+  assert.equal((await invoke("POST",wsroute,{id:wid,body:put})).body.revision,1);
+  assert.equal((await invoke("POST",wsroute,{id:wid,body:put})).code,409);
+  assert.equal((await invoke("POST",wsroute,{id:wid,body:{action:"remove",revision:1,name:"used.csv"}})).body.revision,2);
+  const afterWorkspace=await invoke("GET",wsroute,{id:wid});assert.deepEqual(afterWorkspace.body.files.map(f=>f.name),["new.csv"]);
+  assert.deepEqual(projects.get(owner+":"+require("../api/shares").PROJECT_PREFIX+wid).data.doc,collab.doc);
+  projects.delete(owner+":"+require("../api/shares").PROJECT_PREFIX+wid);
   // Owner and every separately-issued edit link reference ONE project; no copies.
   const createdProject=await invoke("POST","/api/canvas-projects",{body:{title:"Quarterly deck",...collab}});
   assert.equal(createdProject.code,201);const pid=createdProject.body.id;
