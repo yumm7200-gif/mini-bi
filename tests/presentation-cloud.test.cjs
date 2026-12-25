@@ -3,7 +3,7 @@ const src=fs.readFileSync('frontend/js/cloud.js','utf8');
 const part=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
 const context=vm.createContext({assert,console,URLSearchParams,structuredClone,hash:t=>crypto.createHash('sha256').update(t).digest('hex')});
 (async()=>{await vm.runInContext(`(async()=>{
-const confirmations=[];let approve=false;const confirm=message=>{confirmations.push(message);return approve};
+const confirmations=[];let approve=false;const BIDialog={confirm:async message=>{confirmations.push(message);return approve}};
 const storage=new Map([['mbUser','owner']]),LS={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},token=()=> 'token',local={files:new Map(),canvas:new Map()},remote=new Map(),meta=()=>JSON.parse(LS.getItem("mbSync")||"{}"),setMeta=(n,m)=>LS.setItem("mbSync",JSON.stringify({...meta(),[n]:m})),digest=async t=>hash(t),el=()=>({}),location={search:"",assign(){},replace(){}},window={getRoute:()=>"welcome",setRoute:(r)=>window.route=r,restoreCanvasBoardMode:m=>window.mode=m,canvasCloudState:()=>({boardMode:"shared",lastFile:"a.csv",route:"canvas"}),flushCanvas:async()=>{}};
 const clone=structuredClone;
 const idb=async(n,m,fn)=>fn({get:k=>clone(local[n].get(k)),getAll:()=>clone([...local[n].values()]),put:o=>local[n].set(o.name,clone(o)),delete:k=>local[n].delete(k)});

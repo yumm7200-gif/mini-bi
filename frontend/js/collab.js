@@ -242,25 +242,25 @@
       // Revalidate currently active access on the backend at download time.
       const r=await api("/sync",{clientId,token,revision,fileRevision,selected:[],download:true});if(!r.download)throw Error("ดาวน์โหลดไม่ได้");
       const href=URL.createObjectURL(new Blob([JSON.stringify(r.download)],{type:"application/json"})),a=node("a");a.href=href;a.download=(r.download.title||"mini-bi").replace(/[\\/:*?"<>|]/g,"_")+".minibi";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);
-    }catch(e){if([401,410].includes(e.status))stop(e.message);else alert(e.message)}
+    }catch(e){if([401,410].includes(e.status))stop(e.message);else BIDialog.alert(e.message)}
   };
   root.importProjectData=async files=>{
     if(!owner||stopped)return;
     try{
       await root.flushProjectCollab();
       const result=await cvImportFiles(files,true);if(!result.records.length)throw Error("ไม่พบข้อมูลที่นำเข้าได้");
-      if(!confirm("เพิ่มข้อมูลเต็มของ "+result.records.map(f=>f.name).join(", ")+" ในโปรเจกต์นี้? ผู้ที่มีลิงก์แก้ไขที่ยังใช้งานอยู่จะเข้าถึงข้อมูลใหม่ได้"))return;
+      if(!await BIDialog.confirm("ผู้ที่มีลิงก์แก้ไขที่ยังใช้งานอยู่จะเข้าถึงข้อมูลทุกแถวของไฟล์ใหม่เหล่านี้ได้",{title:"เพิ่มข้อมูลในโปรเจกต์",items:result.records.map(f=>f.name),confirmLabel:"เพิ่มข้อมูล",warning:true})||stopped||!accountOk())return;
       await api("/files",{files:result.records});await sync();
-      if(result.errors.length)alert("เปิดบางไฟล์ไม่ได้: "+result.errors.join(", "));
-    }catch(e){alert(e.message)}
+      if(result.errors.length)BIDialog.alert("เปิดบางไฟล์ไม่ได้: "+result.errors.join(", "));
+    }catch(e){BIDialog.alert(e.message)}
   };
-  root.resolveCollab=()=>{
-    if(!conflict)return alert("ไม่พบการแก้ไขชนกัน");
-    if(!confirm("ใช้ฉบับล่าสุดบนคลาวด์หรือไม่? การแก้ไขในเครื่องที่ยังไม่บันทึกจะถูกแทนที่ (ดาวน์โหลดสำเนา JSON ก่อน)"))return;
+  root.resolveCollab=async()=>{
+    if(!conflict)return BIDialog.alert("ไม่พบการแก้ไขชนกัน");
+    if(!await BIDialog.confirm("การแก้ไขในเครื่องที่ยังไม่บันทึกจะถูกแทนที่ ระบบจะดาวน์โหลดสำเนา JSON ก่อน",{title:"ใช้ฉบับล่าสุดบนคลาวด์",confirmLabel:"ใช้ฉบับล่าสุด",warning:true})||!conflict||stopped||!accountOk())return;
     const url=URL.createObjectURL(new Blob([JSON.stringify(current())],{type:"application/json"})),a=node("a");a.href=url;a.download="mini-bi-unsaved-collab.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
     base=conflict.doc;revision=conflict.revision;conflict=null;root.collabApply(base);checkpoint();status("โหลดงานล่าสุดแล้ว");
   };
-  root.leaveCollab=async()=>{try{await root.flushProjectCollab()}catch{}if(unsaved()&&!confirm("ยังมีงานที่ไม่ได้บันทึก ต้องการออกหรือไม่?"))return;stopped=true;location.assign(owner?"/canvas/project":"/")};
+  root.leaveCollab=async()=>{try{await root.flushProjectCollab()}catch{}if(unsaved()&&!await BIDialog.confirm("ยังมีงานที่ไม่ได้บันทึก ต้องการออกหรือไม่?",{title:"ออกจากงานร่วมกัน",confirmLabel:"ออกจากงาน",warning:true}))return;stopped=true;location.assign(owner?"/canvas/project":"/")};
   addEventListener("beforeunload",e=>{if(!stopped&&unsaved()){checkpoint();e.preventDefault();e.returnValue=""}});
   addEventListener("storage",e=>{if(e.key==="mbToken"&&!accountOk())stop("บัญชีเปลี่ยนหรือออกจากระบบ")});
   document.addEventListener("visibilitychange",()=>{if(document.hidden)checkpoint();schedulePoll();sync()});

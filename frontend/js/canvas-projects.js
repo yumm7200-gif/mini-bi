@@ -47,7 +47,7 @@ async function create(payload,suggested,{share=false,beforeSave}={}){
   });
 }
 window.createCanvasProject=(payload,title,options={})=>{if(window.canvasProjectOwner&&window.canvasProjectId&&!options.asCopy)return window.flushProjectCollab?.().then(()=>true);return create(payload,title,{...options,beforeSave:()=>window.flushCanvas?.()})};
-window.openProjectLibrary=async()=>{try{await window.flushCanvas?.();location.assign(path)}catch(e){alert(e.message)}};
+window.openProjectLibrary=async()=>{try{await window.flushCanvas?.();location.assign(path)}catch(e){BIDialog.alert(e.message)}};
 window.importCanvasProjectFile=async file=>{
   if(!file)return;
   if(file.size>8*1024*1024)throw Error("ไฟล์ใหญ่เกิน 8 MB");
@@ -59,7 +59,7 @@ window.importCanvasProjectFile=async file=>{
 window.openCanvasProjectFile=()=>{
   const input=node("input",{type:"file",accept:".minibi,.json,application/json",hidden:true});document.body.append(input);
   input.addEventListener("cancel",()=>input.remove(),{once:true});
-  input.onchange=async()=>{const file=input.files[0];input.remove();if(!file)return;try{await window.importCanvasProjectFile(file)}catch(e){alert("เปิดไฟล์ไม่ได้: "+e.message)}};
+  input.onchange=async()=>{const file=input.files[0];input.remove();if(!file)return;try{await window.importCanvasProjectFile(file)}catch(e){BIDialog.alert("เปิดไฟล์ไม่ได้: "+e.message)}};
   input.click();
 };
 if(location.pathname!==path){

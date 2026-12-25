@@ -6,7 +6,7 @@ assert(from>=0&&to>from);
 const make=(tag,p={})=>Object.assign({tag,dataset:{},attrs:{},children:[],scrollLeft:0,clientWidth:0,setAttribute(k,v){this.attrs[k]=v},replaceChildren(...children){this.children=children},focus(){}},p);
 const nodes=Object.fromEntries(['report-file-pages','report-file-tablist','report-add-files','sheet'].map(id=>[id,make('div')]));
 const files=[{name:'sales.xlsx',rows:[{sales:1}]},{name:'cost.csv',rows:[{cost:2}]},{name:'logistics.xlsx',rows:[{truck:3}]}],loads=[];
-const ctx=vm.createContext({assert,console,files,loads,document:{activeElement:null},window:{getRoute:()=> 'report'},localStorage:{getItem:()=>null,setItem(){}},$:id=>nodes[id],el:make,alert:console.log,get:async name=>files.find(f=>f.name===name),listRecent:async()=>{},nodes});
+const ctx=vm.createContext({assert,console,files,loads,document:{activeElement:null},window:{getRoute:()=> 'report'},localStorage:{getItem:()=>null,setItem(){}},$:id=>nodes[id],el:make,BIDialog:{alert:console.log},alert:console.log,get:async name=>files.find(f=>f.name===name),listRecent:async()=>{},nodes});
 vm.runInContext('let current="sales.xlsx";async function load(rows,name){loads.push(name);current=name}\n'+core.slice(from,to)+`
 (async()=>{
   renderReportFileTabs(files);
@@ -20,3 +20,4 @@ vm.runInContext('let current="sales.xlsx";async function load(rows,name){loads.p
   console.log('PASS: stable Report tabs, file-specific navigation, active state and removal');
 })()`,ctx).catch(error=>{console.error(error);process.exitCode=1});
 assert(html.includes('id="report-files-input" multiple'));assert(html.includes('id="report-file-tablist"'));
+

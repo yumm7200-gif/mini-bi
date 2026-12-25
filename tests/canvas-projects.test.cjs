@@ -100,16 +100,17 @@ test("sharing an existing owner project never creates another project or opens i
   function mockNode(tag){
     const n={tag,children:[],value:"",open:false,append(...c){this.children.push(...c)},replaceChildren(...c){this.children=c},setAttribute(){},addEventListener(){},showModal(){this.open=true},close(){this.open=false},focus(){},select(){}};nodes.push(n);return n
   }
-  const pid="c".repeat(48),shared="d".repeat(48);let flushed=0,newProjects=0;
+  const pid="c".repeat(48),shared="d".repeat(48);let flushed=0,newProjects=0,approve=false,disclosure;
   const window={canvasProjectOwner:true,canvasProjectId:pid,flushProjectCollab:async()=>{flushed++},createCanvasProject:async()=>{newProjects++},collabFiles:()=>[{name:"sales.csv"}]};
   const location={pathname:"/canvas/project",origin:"https://mini-bi.example",assign(){throw Error("unexpected navigation")},replace(){throw Error("unexpected navigation")}};
   const document={createElement:mockNode,body:mockNode("body"),getElementById:()=>null};
-  vm.runInNewContext(read("frontend/js/share.js"),{document,window,location,URL,localStorage:{getItem:()=>"session"},confirm:()=>true,setTimeout:fn=>fn(),fetch:async(path,options)=>{if(options.method==="POST")requests.push(JSON.parse(options.body));return {ok:true,json:async()=>options.method==="POST"?{id:shared,mode:"edit",expiresAt:null}:{shares:[]}}}});
+  vm.runInNewContext(read("frontend/js/share.js"),{document,window,location,URL,localStorage:{getItem:()=>"session"},BIDialog:{confirm:async(message,options)=>{disclosure={message,options};return approve}},setTimeout:fn=>fn(),fetch:async(path,options)=>{if(options.method==="POST")requests.push(JSON.parse(options.body));return {ok:true,json:async()=>options.method==="POST"?{id:shared,mode:"edit",expiresAt:null}:{shares:[]}}}});
   window.openPresentationShare({title:"Saved project",build:()=>{},buildCollab:()=>{},initialMode:"edit"});
   const form=nodes.find(n=>n.tag==="form"),result=nodes.find(n=>n.className==="share-result");
   assert.equal(nodes.find(n=>n.ariaLabel==="ประเภทการแชร์").value,"edit");
-  await form.onsubmit({preventDefault(){}});
-  assert.equal(flushed,1);assert.equal(newProjects,0);assert.equal(requests.length,1);assert.equal(requests[0].projectId,pid);
+  await form.onsubmit({preventDefault(){}});assert.equal(requests.length,0);assert.equal(disclosure.options.items[0],"sales.csv");assert(disclosure.message.includes("ข้อมูลทุกแถว"));
+  approve=true;await form.onsubmit({preventDefault(){}});
+  assert.equal(flushed,2);assert.equal(newProjects,0);assert.equal(requests.length,1);assert.equal(requests[0].projectId,pid);
   assert.equal(result.children[0].value,"https://mini-bi.example/collab?id="+shared);
   assert.equal(result.children.some(n=>n.tag==="a"),false);assert.equal(result.children.at(-1).textContent,"เสร็จสิ้น");
 });
