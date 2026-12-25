@@ -190,6 +190,7 @@ function renderDataTable(all){
   controls.append(el("span",{textContent:"แสดง"}),size,el("span",{className:"tv-separator"}),back,el("span",{className:"tv-pagecount",textContent:`หน้า ${tv.page+1} / ${pages}`}),fwd);
   bar.append(controls,el("span",{className:"tv-count",textContent:`แสดง ${rows.length?from+1:0}–${to} จาก ${tvNumber.format(rows.length)} แถว`}));
   const wrap=el("div",{className:"tvwrap tv-table-scroll"}),table=el("table",{className:"tv-data-table"}),thead=el("thead"),head=el("tr");
+  const noHead=el("th",{className:"tv-rowno",textContent:"ลำดับ"});noHead.scope="col";head.append(noHead);
   names.forEach((c,k)=>{
     const th=el("th"),stack=el("div",{className:"tv-th-inner"}),name=el("span",{className:"tv-col-name",textContent:(main&&Object.hasOwn(model.c,c)?"ƒ ":"")+c,title:c});th.scope="col";stack.append(name);
     const calculated=main&&Object.hasOwn(model.c,c),editable=main&&(!model.d.includes(c)||calculated),type=el("select",{className:"tv-type",ariaLabel:"ชนิดข้อมูลของ "+c});
@@ -198,7 +199,7 @@ function renderDataTable(all){
     if(editable){const actions=el("div",{className:"tv-col-actions"});actions.append(tvButton("เปลี่ยนชื่อ",()=>renameCol(c),"tv-link"),tvButton("ลบ",()=>tvDelete(c),"tv-link tv-remove"));stack.append(actions)}
     th.append(stack);head.append(th);
   });thead.append(head);const tbody=el("tbody"),fragment=document.createDocumentFragment();
-  for(const r of rows.slice(from,to)){const tr=el("tr");names.forEach((c,k)=>tr.append(el("td",{className:types[k]==="num"||types[k]==="currency"?"tv-numeric":"",textContent:tvFormat(r[c],types[k],ratios[k])})));fragment.append(tr)}tbody.append(fragment);table.append(thead,tbody);wrap.append(table);
+  for(const [n,r] of rows.slice(from,to).entries()){const tr=el("tr");tr.append(el("td",{className:"tv-rowno",textContent:tvNumber.format(from+n+1)}));names.forEach((c,k)=>tr.append(el("td",{className:types[k]==="num"||types[k]==="currency"?"tv-numeric":"",textContent:tvFormat(r[c],types[k],ratios[k])})));fragment.append(tr)}tbody.append(fragment);table.append(thead,tbody);wrap.append(table);
   const foot=el("div",{className:"tv-footer"});foot.append(el("span",{textContent:main?"คลิกเปลี่ยนชื่อหรือลบในหัวคอลัมน์เพื่อปรับโครงสร้างตาราง":"กำลังดูตารางอื่นแบบอ่านอย่างเดียว — เปิดไฟล์ต้นทางเพื่อแก้ไข"}),el("span",{textContent:"ตัวเลขจัดแนวชิดขวา"}));
   card.append(bar,wrap,foot);page.append(header,tabs,card);root.replaceChildren(page);
   const active=tablist.children[i];if(active&&tablist.scrollWidth>tablist.clientWidth)tablist.scrollLeft=Math.max(0,active.offsetLeft-tablist.offsetLeft-tablist.clientWidth/2+active.offsetWidth/2);
