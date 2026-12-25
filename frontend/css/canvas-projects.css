@@ -68,3 +68,34 @@ html[data-project-opening] #foot{display:none!important}
 .project-opening-spinner{width:36px;height:36px;border:3px solid var(--line);border-top-color:#2563eb;border-radius:50%;animation:project-opening-spin .85s linear infinite}
 @keyframes project-opening-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.project-opening-spinner{animation:none}}
+
+/* Unified project/file navigation; theme-aware and foldable across editor views. */
+.cp-project-card{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.cp-project-card .cp-card{width:100%;border:0;box-shadow:none;border-radius:0;text-align:left}
+.cp-project-actions{display:flex;gap:6px;flex-wrap:wrap;padding:8px;border-top:1px solid var(--line)}
+.cp-project-actions button{font-size:12px;min-height:30px;padding:4px 8px}
+.cp-project-actions [aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.cp-project-files{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.cp-project-files summary{cursor:pointer;color:var(--ink);font-weight:600}
+.cp-project-files div{padding:4px 0;overflow-wrap:anywhere}
+#project-files-panel{display:grid;gap:7px;margin:0 0 8px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-width:0}
+.pw-header,.pw-files{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.pw-caption{margin-right:auto;min-width:0;overflow-wrap:anywhere}
+.pw-files{flex-wrap:nowrap;overflow-x:auto;padding:2px;scrollbar-width:thin}
+.pw-files[hidden]{display:none!important}
+.pw-file{display:flex;align-items:center;gap:0;flex:none;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--rail)}
+.pw-file-name{border:0;border-radius:0;padding:6px 10px;max-width:240px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--ink);background:transparent}
+.pw-file-name[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent);color:var(--accent);font-weight:650}
+.pw-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:4px 8px;background:var(--card);border:1px solid var(--line);border-radius:6px;color:var(--ink);white-space:nowrap}
+.pw-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.pw-button:hover{background:var(--rail)}
+.pw-button.pw-remove{background:transparent;border:0;border-left:1px solid var(--line);border-radius:0;color:var(--mute)}
+.pw-remove:hover{color:var(--color-danger,#c42b1c)}
+.pw-status,.pw-muted{font-size:12px;color:var(--mute)}
+html.pw-scoped #rgroups,html.pw-scoped #report-file-pages,html.pw-empty #report,html.pw-empty #dataview,html.pw-empty #modelview,html.pw-empty #daxview,html.pw-empty #tmdlview{display:none!important}
+html.pw-scoped #project-files-panel .pw-status{font-size:12px}
+html.pw-empty #project-files-panel::after{content:"เพิ่มไฟล์เพื่อเริ่มวิเคราะห์ข้อมูล หรือเปิด Canvas เพื่อแก้ไขงานนำเสนอ";padding:24px;text-align:center;color:var(--mute)}
+body.present #project-files-panel,body:has(#canvasview.cvp) #project-files-panel{display:none!important}
+@media(max-width:600px){.pw-caption{flex-basis:100%;margin:0}.pw-header{gap:4px}.pw-button{min-height:36px}.pw-file-name{max-width:160px}}
+
+.pw-button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}

@@ -569,3 +569,4 @@ table.cvraw th{background:#f3f2f1;text-align:left}table.cvraw td+td,table.cvraw 
 .bi-message-approve.is-danger{background:#bc2835;color:white}
 .bi-message-dialog :focus-visible{outline:2px solid #1685db;outline-offset:3px}
 @media(max-width:440px){.bi-message-dialog{padding:17px}.bi-message-actions button{flex:1;min-width:0}.bi-message-head h2{font-size:17px}}
+#report-file-tablist[hidden],#dataview .tv-nav>[hidden]{display:none!important}

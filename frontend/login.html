@@ -304,7 +304,7 @@
         localStorage.setItem('mbToken', j.token); localStorage.setItem('mbUser', j.username); localStorage.setItem('miniBiApi', API);
         const target = new URLSearchParams(location.search).get('collab');
         const project = new URLSearchParams(location.search).get('project');
-        location.replace(/^[a-f0-9]{48}$/.test(target || '') ? '/collab?id=' + encodeURIComponent(target) : project==='list'?'/canvas/project':/^[a-f0-9]{48}$/.test(project || '')?'/canvas/project?id='+encodeURIComponent(project):'/');
+        location.replace(/^[a-f0-9]{48}$/.test(target || '') ? '/collab?id=' + encodeURIComponent(target) : project==='report'?'/report':project==='list'?'/canvas/project':/^[a-f0-9]{48}$/.test(project || '')?(new URLSearchParams(location.search).get('view')==='report'?'/report?project=':'/canvas/project?id=')+encodeURIComponent(project):'/');
       } catch (err) { msg.textContent = err.message; btn.disabled = false; }
     }
   </script>

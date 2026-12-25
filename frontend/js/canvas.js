@@ -1019,10 +1019,10 @@ function ui(){
   const batch=el("input",{type:"file",multiple:true,accept:".csv,.xlsx,.xls",hidden:true});batch.onchange=async()=>{const files=[...batch.files];batch.value="";if(!files.length)return;const status=$("cv-import-status");status.textContent="กำลังนำเข้า "+files.length+" ไฟล์…";try{const result=await cvImportFiles(files);cvFiles=await cvFileRecords();sync();status.textContent="เพิ่ม "+result.added.length+" ตาราง"+(result.errors.length?" · เปิดไม่ได้: "+result.errors.join(", "):"")}catch(e){status.textContent="นำเข้าไม่สำเร็จ"}};
   const controls=el("div",{id:"cv-ribbon-board",className:"cv-board-bar"});
   if(collab){
-    controls.append(ribbonButton("folder",window.canvasProjectOwner?"โปรเจกต์ของฉัน":"ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("strong",{textContent:window.canvasProjectTitle||"งานร่วมกัน"}),ribbonButton("download","ดาวน์โหลด",()=>window.downloadCollab?.()),ribbonButton("save","บันทึก",()=>window.saveProjectNow?.()));
+    controls.append(ribbonButton("folder",window.canvasProjectOwner?"โปรเจกต์ของฉัน":"ออกจากงานร่วมกัน",()=>window.leaveCollab?.()),el("strong",{id:"cv-project-title",textContent:window.canvasProjectTitle||"งานร่วมกัน"}),ribbonButton("download","ดาวน์โหลด",()=>window.downloadCollab?.()),ribbonButton("save","บันทึก",()=>window.saveProjectNow?.()));
     if(window.canvasProjectOwner){
       batch.onchange=()=>{const files=[...batch.files];batch.value="";if(files.length)window.importProjectData?.(files)};
-      controls.append(ribbonButton("page","นำเข้าข้อมูล",()=>batch.click()),batch,ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openProjectPresentationShare?.()));
+      if(!window.mountProjectFiles)controls.append(ribbonButton("page","นำเข้าข้อมูล",()=>batch.click()),batch);controls.append(ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openProjectPresentationShare?.()));
     }
     controls.append(el("span",{id:"cv-collab-status",role:"status"}),el("span",{id:"cv-collab-online"}),ribbonButton("page","แก้ไขงานชนกัน",()=>window.resolveCollab?.()));
   }else controls.append(ribbonButton("folder","โปรเจกต์ของฉัน",()=>window.openProjectLibrary?.()),ribbonButton("save","บันทึก",saveCanvasNow),ribbonButton("page","บันทึกเป็นโปรเจกต์",()=>window.createCanvasProject?.(buildCollabPayload(),boardMode==="shared"?"แดชบอร์ดรวม":current)),ribbonButton("folder","Open file",()=>window.openCanvasProjectFile?.()),ribbonSelect(selBoard,"layers"),ribbonButton("page","นำเข้าหลายไฟล์",()=>batch.click()),ribbonButton("share","แชร์พรีเซนต์",()=>window.openPresentationShare({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload})),el("span",{id:"cv-import-status",role:"status"}),batch);
@@ -1146,10 +1146,12 @@ window.openProjectPresentationShare=initialMode=>{if(window.canvasProjectOwner)w
 window.openCollabCanvas=(doc,files)=>{
   collab=true;current="";raw=[];specs=[];cvFiles=files;name="collab";cv=normalizeCanvasDoc(doc);S=null;M.clear();resetHistory();
   $("welcome").hidden=true;$("app").hidden=false;$("report").hidden=true;$("canvasview").hidden=false;$("tabs").hidden=true;$("rgroups").hidden=true;
-  document.documentElement.classList.add("bi-collab");if(!stage())ui();render();
+  document.documentElement.classList.add("bi-collab");if(!stage())ui();render();window.mountProjectFiles?.(files);
+  if(window.canvasProjectOwner)try{const handoff=JSON.parse(sessionStorage.getItem("bi-project-table-handoff")||"null");if(handoff?.id===window.canvasProjectId&&handoff.user===(localStorage.getItem("mbUser")||"")){sessionStorage.removeItem("bi-project-table-handoff");setTimeout(()=>add({t:"chart",w:1140,h:580,spec:handoff.spec}),0)}}catch{}
 };
 window.collabFiles=()=>collab?cvFiles:[];
-window.collabSetFiles=files=>{if(collab){cvFiles=files;sync()}};
+window.selectCanvasProjectFile=name=>{if(!collab||!selTable)return;const value=tableKey(name,"");if([...selTable.options].some(o=>o.value===value)){selTable.value=value;selTable.title=name;selTable.dispatchEvent(new Event("change"))}};
+window.collabSetFiles=files=>{if(collab){cvFiles=files;if(stage())render();window.projectCanvasFilesUpdated?.(files)}};
 window.collabDoc=()=>collab?JSON.parse(JSON.stringify({...cv,cur:0})):null;
 window.collabApply=doc=>{if(!collab)return;const page=cv.cur;cv=normalizeCanvasDoc({...doc,cur:page});const ids=new Set(pg().map(it=>it.id));for(const id of M)if(!ids.has(id))M.delete(id);if(!ids.has(S))S=null;resetHistory();render()};
 window.collabBusy=()=>!!document.querySelector("dialog[open],[contenteditable=true]");
@@ -1161,6 +1163,6 @@ window.showCanvas=async()=>{
   if(!stage())ui();render();if(pending){const spec=pending;pending=null;add({t:"chart",w:1140,h:580,spec})}};
 
 let pending=null;
-window.cvSendTable=spec=>{pending=spec;openView("canvasview")};
+window.cvSendTable=spec=>{if(window.biProjectWorkspace)return window.workspaceSendTable?.(spec);pending=spec;openView("canvasview")};
 })();
 

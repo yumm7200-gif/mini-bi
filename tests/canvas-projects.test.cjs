@@ -2,7 +2,7 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),{test}=require(
 const read=p=>fs.readFileSync(p,"utf8");
 test("nested Canvas project route uses absolute assets and never hydrates personal files",()=>{
   const html=read("frontend/index.html");
-  assert(html.includes('src="/js/canvas-projects.js"'));
+  assert.match(html,/src="\/js\/canvas-projects\.js(?:\?[^"]*)?"/);
   assert(!/<(?:script|link)[^>]+(?:src|href)="(?:js|css)\//.test(html));
   for(const path of ["frontend/js/cloud.js","frontend/js/core.js","frontend/js/model-dax.js","frontend/js/canvas-extra.js"])assert(read(path).includes('"/canvas/project"'));
   assert(read("frontend/login.html").includes("'/canvas/project?id='"));
