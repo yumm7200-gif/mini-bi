@@ -1071,8 +1071,7 @@ function ui(){
   const guide=ribbonButton("guides","เส้นไกด์",()=>{smartGuides=!smartGuides;guide.setAttribute("aria-pressed",String(smartGuides));clearSmartGuides()});guide.setAttribute("aria-pressed",String(smartGuides));guide.title="เส้นไกด์อัจฉริยะ · กด Alt ขณะลากเพื่อข้ามการดูดตำแหน่ง";
   group(view,"จัดวาง",ribbonButton("layers","หน้าต่างเลเยอร์",()=>{LY=!LY;layers()}),guide);
   group(view,"โน้ต",ribbonButton("notes","โน้ตผู้นำเสนอ",openPresenterNotes));
-  group(view,"นำเสนอ",ribbonButton("play","พรีเซนต์",()=>present(true),"cv-present-button"),
-    ...(!collab||window.canvasProjectOwner?[ribbonButton("play","Live Presentation",()=>{if(collab)window.openProjectPresentationShare?.("live");else window.openPresentationShare?.({title:boardMode==="shared"?"แดชบอร์ดรวม":current,build:buildPresentationSnapshot,buildCollab:buildCollabPayload,initialMode:"live"})})]:[]));
+  group(view,"นำเสนอ",ribbonButton("play","พรีเซนต์",()=>present(true),"cv-present-button"));
   ribbon.append(controls,tabBar,body,props);
   ins.addEventListener("scroll",closeRibbonMenus,{passive:true});for(const panel of [home,des,view])panel.addEventListener("scroll",closeRibbonMenus,{passive:true});
 

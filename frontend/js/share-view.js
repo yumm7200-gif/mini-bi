@@ -21,43 +21,37 @@ async function request(suffix="",body){
   if(!r.ok)throw Object.assign(Error(j.message||"เชื่อมต่อไม่สำเร็จ"),{status:r.status,retryAfter:j.retryAfter,remaining:j.attemptsRemaining});return j;
 }
 function dispose(){charts.forEach(c=>c.destroy());charts=[];stage.replaceChildren()}
-function block(title,description,retry=false){liveRoom?.close();liveRoom=null;$("sv-live-status").hidden=true;$("sv-slicer-dialog")?.close();if(isFull())exitFull();viewerInk.reset();clearTimeout(expiryTimer);clearInterval(pollTimer);clearInterval(lockTimer);dispose();doc=null;meta=null;filterToken="";slicerPending.clear();slicerCommitted.clear();filters.clear();password.value="";password.disabled=false;$("sv-unlock").disabled=false;password.type="password";view.hidden=true;gate.hidden=false;form.hidden=true;$("sv-retry").hidden=!retry;$("sv-gate-title").textContent=title;$("sv-gate-description").textContent=description;document.title="Mini BI — ดูงานนำเสนอ"}
+function block(title,description,retry=false){$("sv-slicer-dialog")?.close();if(isFull())exitFull();viewerInk.reset();clearTimeout(expiryTimer);clearInterval(pollTimer);clearInterval(lockTimer);dispose();doc=null;meta=null;filterToken="";slicerPending.clear();slicerCommitted.clear();filters.clear();password.value="";password.disabled=false;$("sv-unlock").disabled=false;password.type="password";view.hidden=true;gate.hidden=false;form.hidden=true;$("sv-retry").hidden=!retry;$("sv-gate-title").textContent=title;$("sv-gate-description").textContent=description;document.title="Mini BI — ดูงานนำเสนอ"}
 function unavailable(){block("ลิงก์ไม่สามารถเปิดได้","ลิงก์หมดอายุ ถูกปิด หรือไม่พบลิงก์ กรุณาติดต่อผู้ส่ง")}
 async function init(){
   if(!id)return unavailable();
   block("กำลังตรวจสอบลิงก์","กรุณารอสักครู่");
-  try{if(window.BILivePresentation?.hostMode){await open("");return}meta=await request();if(meta.mode==="edit"){location.replace("/collab?id="+id);return;}if(meta.requiresPassword){$("sv-gate-title").textContent="ลิงก์นี้ต้องใช้รหัสผ่าน";$("sv-gate-description").textContent="กรอกรหัสผ่านที่ได้รับจากผู้แชร์เพื่อเปิดพรีเซนต์";form.hidden=false;status.textContent="";password.focus()}else await open("")}
+  try{meta=await request();if(meta.mode==="edit"){location.replace("/collab?id="+id);return;}if(meta.requiresPassword){$("sv-gate-title").textContent="ลิงก์นี้ต้องใช้รหัสผ่าน";$("sv-gate-description").textContent="กรอกรหัสผ่านที่ได้รับจากผู้แชร์เพื่อเปิดพรีเซนต์";form.hidden=false;status.textContent="";password.focus()}else await open("")}
   catch(e){if([404,410].includes(e.status))unavailable();else block("เชื่อมต่อไม่ได้",e.message,true)}
 }
 function lockFor(seconds){clearInterval(lockTimer);const end=Date.now()+Math.max(1,seconds||600)*1000;const tick=()=>{const s=Math.max(0,Math.ceil((end-Date.now())/1000));$("sv-unlock").disabled=s>0;password.disabled=s>0;status.textContent=s?"ลองใหม่ได้ใน "+Math.floor(s/60)+" นาที "+s%60+" วินาที":"";if(!s)clearInterval(lockTimer)};tick();lockTimer=setInterval(tick,1000)}
 async function open(p){
   if(opening)return;opening=true;$("sv-unlock").disabled=true;status.textContent="กำลังตรวจสอบ…";
-  try{const response=window.BILivePresentation?.hostMode?await window.BILivePresentation.openHost(id):await request("/open",p?{password:p}:{});password.value="";password.type="password";$("sv-show-password").textContent="แสดง";if(response.snapshot?.version!==1||!Array.isArray(response.snapshot.pages)||!response.snapshot.pages.length||!Array.isArray(response.snapshot.size))throw Error("ข้อมูลพรีเซนต์ไม่สมบูรณ์");if(response.expiresAt&&new Date(response.expiresAt).getTime()<=Date.now())return unavailable();
-    doc=response.snapshot;filterToken=response.filterToken||"";meta={...response};delete meta.snapshot;delete meta.filterToken;delete meta.liveToken;delete meta.hostSession;slicerPending.clear();slicerCommitted.clear();page=0;active=null;filters.clear();form.hidden=true;gate.hidden=true;view.hidden=false;$("sv-title").textContent=response.title||"งานนำเสนอ";document.title="Mini BI — "+$("sv-title").textContent;
+  try{const response=await request("/open",p?{password:p}:{});password.value="";password.type="password";$("sv-show-password").textContent="แสดง";if(response.snapshot?.version!==1||!Array.isArray(response.snapshot.pages)||!response.snapshot.pages.length||!Array.isArray(response.snapshot.size))throw Error("ข้อมูลพรีเซนต์ไม่สมบูรณ์");if(response.expiresAt&&new Date(response.expiresAt).getTime()<=Date.now())return unavailable();
+    doc=response.snapshot;filterToken=response.filterToken||"";meta=response;delete meta.snapshot;delete meta.filterToken;slicerPending.clear();slicerCommitted.clear();page=0;active=null;filters.clear();form.hidden=true;gate.hidden=true;view.hidden=false;$("sv-title").textContent=response.title||"งานนำเสนอ";document.title="Mini BI — "+$("sv-title").textContent;
     $("sv-expiry").textContent=response.expiresAt?"หมดอายุ "+new Date(response.expiresAt).toLocaleString("th-TH"):"ไม่กำหนดวันหมดอายุ";
-    $("sv-pages").replaceChildren(...doc.pages.map((_,i)=>el("option",{value:String(i),textContent:"หน้า "+(i+1)+" / "+doc.pages.length})));
-    if(response.live){if(!response.liveToken||!window.BILivePresentation||typeof WebSocket==="undefined")return block("Live ยังไม่พร้อมใช้งาน","กรุณาลองใหม่หรือติดต่อผู้นำเสนอ",true);
-      $("sv-live-status").hidden=false;
-      liveRoom=window.BILivePresentation.start({id,token:response.liveToken,session:response.hostSession,stage:()=>stage,page:()=>page,setPage:applyPage,controls:$("sv-live-controls"),status:$("sv-live-status"),toast:$("sv-live-toast"),onEnd:()=>block("จบการนำเสนอแล้ว","รอยขีดเขียนและสถานะห้องถูกล้างแล้ว",true),onRevoked:unavailable});
-    }
-    render();watch();
-  }catch(e){password.value="";if([404,410].includes(e.status))unavailable();else if(window.BILivePresentation?.hostMode||doc&&meta?.live)block("เปิด Live ไม่สำเร็จ",e.message,true);else if(e.status===429&&meta?.requiresPassword){form.hidden=false;lockFor(e.retryAfter)}else if(meta?.requiresPassword){form.hidden=false;status.textContent=e.message+(Number.isInteger(e.remaining)?" · เหลือ "+e.remaining+" ครั้ง":"");password.focus()}else block("เปิดงานนำเสนอไม่ได้",e.message,true)}
+    $("sv-pages").replaceChildren(...doc.pages.map((_,i)=>el("option",{value:String(i),textContent:"หน้า "+(i+1)+" / "+doc.pages.length})));render();watch();
+  }catch(e){password.value="";if([404,410].includes(e.status))unavailable();else if(e.status===429&&meta?.requiresPassword){form.hidden=false;lockFor(e.retryAfter)}else if(meta?.requiresPassword){form.hidden=false;status.textContent=e.message+(Number.isInteger(e.remaining)?" · เหลือ "+e.remaining+" ครั้ง":"");password.focus()}else block("เปิดงานนำเสนอไม่ได้",e.message,true)}
   finally{opening=false;if(!password.disabled)$("sv-unlock").disabled=false}
 }
 form.onsubmit=e=>{e.preventDefault();if(password.value)open(password.value)};$("sv-show-password").onclick=()=>{password.type=password.type==="password"?"text":"password";$("sv-show-password").textContent=password.type==="password"?"แสดง":"ซ่อน"};$("sv-retry").onclick=init;
 function watch(){
   clearTimeout(expiryTimer);clearInterval(pollTimer);
   const tick=()=>{if(!doc)return;if(meta.expiresAt){const ms=new Date(meta.expiresAt).getTime()-Date.now();if(ms<=0)return unavailable();expiryTimer=setTimeout(tick,Math.min(ms,2147483647))}};tick();
-  if(doc&&!liveRoom)pollTimer=setInterval(checkLink,5000);
+  if(doc)pollTimer=setInterval(checkLink,5000);
 }
 async function checkLink(){if(!doc)return;const before=doc;try{await request()}catch(e){if(doc===before&&[404,410].includes(e.status))unavailable()}}
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!liveRoom)checkLink()});
-function applyPage(i){if(!doc)return;page=Math.max(0,Math.min(doc.pages.length-1,Number(i)||0));active=null;render()}
-function setPage(i){if(!doc)return;const next=Math.max(0,Math.min(doc.pages.length-1,Number(i)||0));if(liveRoom){liveRoom.next(next);return}applyPage(next)}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkLink()});
+function setPage(i){if(!doc)return;page=Math.max(0,Math.min(doc.pages.length-1,Number(i)||0));active=null;render()}
 $("sv-prev").onclick=()=>setPage(page-1);$("sv-next").onclick=()=>setPage(page+1);$("sv-pages").onchange=e=>setPage(e.target.value);
 // In full screen the controls float above the stage, so showing them does not
 // resize the slide or change chart/text coordinates.
-let fullFallback=false,toolsExpanded=false,liveRoom=null;
+let fullFallback=false,toolsExpanded=false;
 const viewerInk=window.createPresentationInk({stage:()=>stage,key:()=>page,controls:$("sv-ink-tools")});
 const isFull=()=>document.fullscreenElement===view||fullFallback;
 function setFullTools(expanded){
@@ -71,7 +65,7 @@ function syncFull(){
   $("sv-full-controls").hidden=!full;
   $("sv-full").hidden=full;
   view.querySelector(".sv-full-theme").hidden=!full;
-  $("sv-ink-tools").hidden=!full||!!liveRoom;if(liveRoom){viewerInk.detach();fit();liveRoom.mount()}else if(full){fit();viewerInk.mount()}else viewerInk.detach();
+  $("sv-ink-tools").hidden=!full;if(full){fit();viewerInk.mount()}else viewerInk.detach();
   setFullTools(false);requestAnimationFrame(fit);
 }
 async function exitFull(){fullFallback=false;if(document.fullscreenElement===view){try{await document.exitFullscreen()}catch{}}syncFull()}
@@ -178,6 +172,6 @@ function object(it){
   }
   return d;
 }
-function render(){if(!doc)return;dispose();fit();for(const item of current()){try{const node=object(item);stage.append(node);node._render?.()}catch{}}$("sv-pages").value=String(page);$("sv-prev").disabled=page===0||!!liveRoom&&!liveRoom.host;$("sv-next").disabled=page>=doc.pages.length-1||!!liveRoom&&!liveRoom.host;$("sv-pages").disabled=!!liveRoom&&!liveRoom.host;fit();controls();$("sv-slicer-tools").hidden=!slicerItems().length;renderSlicerPanel();if(liveRoom)liveRoom.mount();else if(isFull())viewerInk.mount()}
+function render(){if(!doc)return;dispose();fit();for(const item of current()){try{const node=object(item);stage.append(node);node._render?.()}catch{}}$("sv-pages").value=String(page);$("sv-prev").disabled=page===0;$("sv-next").disabled=page>=doc.pages.length-1;fit();controls();$("sv-slicer-tools").hidden=!slicerItems().length;renderSlicerPanel();if(isFull())viewerInk.mount()}
 init();
 })();
