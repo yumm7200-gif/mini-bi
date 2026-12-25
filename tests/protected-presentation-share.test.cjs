@@ -2,13 +2,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),Module=require(
 const {setupShares,DURATIONS,validPassword,hashPassword,passwordMatches,validSnapshot,metadata,active,failedAttempt}=require('../api/shares.js');
 const src=fs.readFileSync('api/shares.js','utf8'),server=fs.readFileSync('api/server.js','utf8');
 const snapshot={version:1,size:[1280,720],bg:'#fff',pages:[{items:[{t:'text',id:'hello',text:'Private presentation'}]}]};
-const owner='owner1',records=new Map(),calls=[],routes=new Map();
+const owner='owner1',records=new Map(),projects=new Map(),calls=[],routes=new Map();
 let now=Date.now();
 const safeMeta=r=>({mode:r.snapshot?.kind==="mini-bi-collab-v1"?"edit":"view",id:r.id,title:r.title,created_at:r.created_at,requires_password:r.requires_password,expires_at:r.expires_at,revoked_at:r.revoked_at});
 const db={query:async(q,args=[])=>{
   calls.push({q,args});const row=records.get(args[0]);
   if(q.startsWith('SELECT 1 FROM app.presentation_shares')||/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(q))return {rows:[]};
   if(q.startsWith('SELECT count'))return {rows:[{n:0}]};
+  const projectId=args[0]+":"+args[1],project=projects.get(projectId);
+  if(q.startsWith("INSERT INTO app.projects")){projects.set(projectId,{data:JSON.parse(args[2]),version:1,updated_at:new Date(now)});return {rows:[]}}
+  if(q.startsWith("SELECT name,data->>"))return {rows:[...projects].filter(([k])=>k.startsWith(args[0]+":"+args[1])).map(([k,v])=>({name:k.slice(String(args[0]).length+1),title:v.data.title,updated_at:v.updated_at,pages:v.data.doc.pages.length}))};
+  if(q.startsWith("SELECT data->>'title'"))return {rows:project?[{title:project.data.title}]:[]};
+  if(q.startsWith("SELECT data->>'kind'"))return {rows:project?[{kind:project.data.kind}]:[]};
+  if(q.startsWith("SELECT data FROM app.projects")||q.startsWith("SELECT data,clock_timestamp() AS db_now FROM app.projects"))return {rows:project?[{data:structuredClone(project.data),db_now:new Date(now)}]:[]};
+  if(q.startsWith("UPDATE app.projects SET data=")){if(!project)return {rows:[]};project.data=JSON.parse(args[2]);if(args[3]!==false)project.version++;return {rows:[{name:args[1]}]}}
+  if(q.startsWith("SELECT id FROM app.presentation_shares"))return {rows:row&&active(row,now)?[{id:row.id}]:[]};
   if(q.startsWith('INSERT INTO')){const [id,owner_id,title,serialized,requires_password,password_salt,password_hash,secs]=args,r={id,owner_id,title,snapshot:JSON.parse(serialized),requires_password,password_salt,password_hash,created_at:new Date(now),expires_at:secs===null?null:new Date(now+secs*1000),revoked_at:null,failed_attempts:0,attempt_started_at:null,locked_until:null};records.set(id,r);return {rows:[safeMeta(r)]}}
   if(q.includes('WHERE owner_id=$1 ORDER BY'))return {rows:[...records.values()].filter(r=>r.owner_id===args[0]).map(safeMeta)};
   if(q.startsWith('UPDATE')&&q.includes('revoked_at=COALESCE')){const r=records.get(args[1]);if(!r||r.owner_id!==args[0])return {rows:[]};r.revoked_at=new Date(now);if(r.snapshot?.kind!=="mini-bi-collab-v1")r.snapshot=null;r.password_salt=r.password_hash=null;return {rows:[safeMeta(r)]}}
@@ -64,6 +72,43 @@ async function invoke(method,route,{id,body,userId=owner}={}){const out={code:20
   await invoke("DELETE","/api/shares/:id",{id:eid});
   assert.equal((await invoke("POST","/api/collab/:id/sync",{id:eid,body:{...bodyA,revision:2},userId:"alice"})).code,410);
   const archive=await invoke("GET","/api/shares/:id/archive",{id:eid});assert.equal(archive.code,200);assert.equal(archive.body.doc.pages[0].items[0].text,"two");
+  // Owner and every separately-issued edit link reference ONE project; no copies.
+  const createdProject=await invoke("POST","/api/canvas-projects",{body:{title:"Quarterly deck",...collab}});
+  assert.equal(createdProject.code,201);const pid=createdProject.body.id;
+  assert.equal((await invoke("GET","/api/canvas-projects")).body.projects[0].id,pid);
+  assert.equal((await invoke("GET","/api/canvas-projects",{userId:"bob"})).body.projects.length,0);
+  assert.equal((await invoke("GET","/api/canvas-projects/:id",{id:pid,userId:"bob"})).code,410);
+  const makeLink=userId=>invoke("POST","/api/shares",{userId,body:{mode:"edit",title:"Team live",duration:"never",requiresPassword:false,projectId:pid}});
+  assert.equal((await makeLink("bob")).code,410);
+  const link1=await makeLink(owner),link2=await makeLink(owner);
+  assert.equal(link1.code,201);assert.equal(link2.code,201);
+  assert.equal(records.get(link1.body.id).snapshot.doc,undefined);assert.equal(records.get(link1.body.id).snapshot.projectId,pid);
+  const ownerOpen=await invoke("POST","/api/canvas-projects/:id/open",{id:pid,body:{clientId:ca}}),
+    guestOpen=await invoke("POST","/api/collab/:id/open",{id:link1.body.id,userId:"bob",body:{clientId:cb}});
+  assert.equal(ownerOpen.code,200);assert.equal(guestOpen.code,200);assert.equal(guestOpen.body.online,2);
+  assert.equal((await invoke("POST","/api/canvas-projects/:id/open",{id:pid,userId:"bob",body:{clientId:cb}})).code,410);
+  const guestBody={clientId:cb,token:guestOpen.body.token,revision:1,selected:[]};
+  const ownerBody={clientId:ca,token:ownerOpen.body.token,revision:1,selected:[]};
+  const guestDoc=structuredClone(collab.doc);guestDoc.pages[0].items[0].text="edited by guest";
+  assert.equal((await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,doc:guestDoc}})).body.revision,2);
+  const ownerRead=await invoke("POST","/api/canvas-projects/:id/sync",{id:pid,body:ownerBody});
+  assert.equal(ownerRead.body.doc.pages[0].items[0].text,"edited by guest");
+  const secondGuest=await invoke("POST","/api/collab/:id/open",{id:link2.body.id,userId:"alice",body:{clientId:ca}});
+  assert.equal(secondGuest.body.doc.pages[0].items[0].text,"edited by guest");
+  const download=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:2,download:true}});
+  assert.equal(download.body.download.kind,"mini-bi-canvas-project-v1");assert.equal(download.body.download.doc.pages[0].items[0].text,"edited by guest");assert.equal(download.body.download.files[0].name,"used.csv");
+  assert.equal((await invoke("POST","/api/canvas-projects/:id/files",{id:pid,userId:"bob",body:{files:[{name:"new.csv",rows:[{x:1}]}]}})).code,410);
+  assert.equal((await invoke("POST","/api/canvas-projects/:id/files",{id:pid,body:{files:[{name:"new.csv",rows:[{x:1}]}]}})).code,200);
+  const afterData=await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:2,fileRevision:0}});
+  assert.equal(afterData.body.files.length,2);assert.equal(afterData.body.revision,3);
+  await invoke("DELETE","/api/shares/:id",{id:link1.body.id});
+  assert.equal((await invoke("POST","/api/collab/:id/sync",{id:link1.body.id,userId:"bob",body:{...guestBody,revision:3,download:true}})).code,410);
+  const ownerReopen=await invoke("POST","/api/canvas-projects/:id/open",{id:pid,body:{clientId:ca}});
+  assert.equal(ownerReopen.body.doc.pages[0].items[0].text,"edited by guest");assert.equal(ownerReopen.body.files.length,2);
+  assert.equal((await invoke("POST","/api/collab/:id/open",{id:link2.body.id,userId:"alice",body:{clientId:ca}})).code,200);
+  const restored=await invoke("POST","/api/canvas-projects",{userId:"bob",body:download.body.download});assert.equal(restored.code,201);assert.notEqual(restored.body.id,pid);
+  assert.equal((await invoke("GET","/api/canvas-projects",{userId:"bob"})).body.projects.length,1);
+  console.log("PASS: owner and two links share durable project, owner isolation, download/import, attached data and revocation");
   const interactive={...snapshot,pages:[{items:[{id:"s",t:"slicer",slicer:{kind:"text",mode:"list",values:null},options:{values:["A","B"]}},{id:"c",t:"chart",chart:{type:"bar",metric:"ยอดขาย"}}]}],slicerPrivate:[[{id:"c",kind:"chart",slicerIds:["s"],spec:{type:"bar",agg:"sum",metric:"ยอดขาย"},rows:[[["A"],"A",null,10,null,null],[["B"],"B",null,20,null,null]]}]]};
   assert(validSnapshot(interactive));
   const protectedSlicer=await invoke("POST","/api/shares",{body:{title:"Slicer",duration:"never",requiresPassword:true,password:secret,snapshot:interactive}}),sid=protectedSlicer.body.id;

@@ -31,8 +31,10 @@ function createApp(pool, env = process.env, appDb = null) {
     methods: ["GET", "POST", "PUT", "DELETE"],
   }));
   const json = express.json({ limit: "20kb" });
-  app.use((req, res, next) => (/^\/api\/(projects|auth|shares?|collab)(?:\/|$)/i.test(req.path) ? next() : json(req, res, next)));
-  app.use(rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }));
+  app.use((req, res, next) => (/^\/api\/(projects|auth|shares?|collab|canvas-projects)(?:\/|$)/i.test(req.path) ? next() : json(req, res, next)));
+  const livePath=req=>/^\/api\/(collab|canvas-projects)\/[^/]+\/sync$/.test(req.path);
+  app.use(rateLimit({ windowMs: 60_000, limit: 60, skip:livePath, standardHeaders: true, legacyHeaders: false }));
+  app.use(rateLimit({ windowMs: 60_000, limit: 240, skip:req=>!livePath(req), standardHeaders: true, legacyHeaders: false }));
   app.use((req, res, next) => {
     const publicShare = /^\/api\/share\/[a-f0-9]{48}$/.test(req.path) && req.method === "GET" || /^\/api\/share\/[a-f0-9]{48}\/(?:open|filter)$/.test(req.path) && req.method === "POST";
     if (env.API_KEY && !publicShare && req.path !== "/api/health" && req.get("x-api-key") !== env.API_KEY)
@@ -81,7 +83,7 @@ function createApp(pool, env = process.env, appDb = null) {
   });
 
   app.use((err, req, res, _next) => {
-    if (/^\/api\/(shares?|collab)(?:\/|$)/.test(req.path)) {
+    if (/^\/api\/(shares?|collab|canvas-projects)(?:\/|$)/.test(req.path)) {
       res.set("Cache-Control", "no-store, private");
       if (err.type === "entity.parse.failed") return res.status(400).json({ message: "ข้อมูล JSON ไม่ถูกต้อง" });
       if (err.type !== "entity.too.large" && !/CORS/.test(err.message)) console.error("Share API error", err.code || err.type || err.name);

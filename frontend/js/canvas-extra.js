@@ -9,7 +9,7 @@ function cvActiveFile(){
   return {name:current,rows:raw,model,specs,filterScope:"visual",search:"",dedupe:$("dedupe").checked,filters:{}};
 }
 async function cvFileRecords(){
-  if(location.pathname==="/collab")return window.collabFiles?.()||[];
+  if((location.pathname==="/collab"||location.pathname==="/canvas/project"))return window.collabFiles?.()||[];
   let files=[];try{files=await store("readonly",o=>o.getAll())}catch{}
   files=files.map(normalizeReportRecord);return current?[cvActiveFile(),...files.filter(f=>f.name!==current)]:files;
 }
@@ -28,9 +28,9 @@ function cvSourceContext(src,files){
   const meta=src.table?{}:f.model||{};
   return {source:{file:src.file,table:src.table||""},rows,cols:schemaColumns(rows),model:{m:{},...meta},search:src.report&&f.filterScope!=="visual"?f.search||"":"",dedupe:!!(src.report&&f.dedupe),filters:src.report&&f.filterScope!=="visual"?f.filters||{}:{}};
 }
-async function cvImportFiles(files){
+async function cvImportFiles(files,projectOnly=false){
   // Import directly into the existing file store, without switching the active Report.
-  const known=new Set((await cvFileRecords()).map(f=>f.name)),added=[],errors=[];
+  const known=new Set((await cvFileRecords()).map(f=>f.name)),added=[],errors=[],records=[];
   function unique(name){let out=name,n=2;while(known.has(out))out=name+" ("+(n++)+")";known.add(out);return out}
   for(const file of files)try{
     const buf=await file.arrayBuffer();let wb;
@@ -42,10 +42,11 @@ async function cvImportFiles(files){
       if(!rows.length)continue;
       const name=unique(sheet===wb.SheetNames[0]?file.name:file.name+" ["+sheet+"]"),meta={m:{},c:{},t:{},r:[],h:[],d:[],percentColumns:sheetPercentColumns(source,rows)},names=schemaColumns(rows),preset=recommendedVisualPreset(rows,meta,"bar");
       const spec={chartId:newChartId(),...preset,x:preset.x||names[0],type:"bar",title:""};
-      await store("readwrite",o=>o.put({name,time:Date.now(),rows,model:meta,specs:[spec],kpi:[],filterScope:"visual",search:"",dedupe:false,filters:{}}));added.push(name);
+      const record={name,time:Date.now(),rows,model:meta,specs:[spec],kpi:[],filterScope:"visual",search:"",dedupe:false,filters:{}};
+      if(projectOnly)records.push(record);else await store("readwrite",o=>o.put(record));added.push(name);
     }
   }catch(err){errors.push(file.name)}
-  listRecent();return {added,errors};
+  if(!projectOnly)listRecent();return {added,errors,records};
 }
 
 function cvAggregate(rows,s){
